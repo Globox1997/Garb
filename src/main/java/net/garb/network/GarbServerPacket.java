@@ -10,11 +10,10 @@ import net.garb.character.GarbActiveCharacterCache;
 import net.garb.character.GarbPlayerManager;
 import net.garb.init.EventInit;
 import net.garb.network.packet.*;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerConfigurationNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerConfigurationPacketListenerImpl;
 import java.util.Collections;
 import java.util.Set;
 import java.util.UUID;
@@ -22,7 +21,7 @@ import java.util.WeakHashMap;
 
 public class GarbServerPacket {
 
-    private static final Set<ServerConfigurationNetworkHandler> COMPLETED_SELECTIONS = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<ServerConfigurationPacketListenerImpl> COMPLETED_SELECTIONS = Collections.newSetFromMap(new WeakHashMap<>());
 
     public static void init() {
         PayloadTypeRegistry.configurationS2C().register(S2CClassDataPacket.ID, S2CClassDataPacket.CODEC);
@@ -39,7 +38,7 @@ public class GarbServerPacket {
         }));
 
         ServerConfigurationNetworking.registerGlobalReceiver(C2SDeleteCharacterPacket.ID, (packet, context) -> context.server().execute(() -> {
-            ServerConfigurationNetworkHandler handler = context.networkHandler();
+            ServerConfigurationPacketListenerImpl handler = context.networkHandler();
             if (COMPLETED_SELECTIONS.contains(handler)) {
                 return;
             }
@@ -47,13 +46,13 @@ public class GarbServerPacket {
             if (slot < 0 || slot >= CharacterSaveManager.SLOT_COUNT) {
                 return;
             }
-            UUID uuid = handler.getDebugProfile().getId();
+            UUID uuid = handler.getOwner().getId();
             CharacterSaveManager.delete(context.server(), uuid, slot);
-            ServerConfigurationNetworking.send(handler, S2CCharacterDataPacket.from(CharacterSaveManager.loadAll(context.server(), uuid), context.server().getRegistryManager()));
+            ServerConfigurationNetworking.send(handler, S2CCharacterDataPacket.from(CharacterSaveManager.loadAll(context.server(), uuid), context.server().registryAccess()));
         }));
 
         ServerConfigurationNetworking.registerGlobalReceiver(C2SSelectCharacterPacket.ID, (packet, context) -> context.server().execute(() -> {
-                    ServerConfigurationNetworkHandler handler = context.networkHandler();
+                    ServerConfigurationPacketListenerImpl handler = context.networkHandler();
                     if (COMPLETED_SELECTIONS.contains(handler)) {
                         return;
                     }
@@ -63,13 +62,13 @@ public class GarbServerPacket {
                         return;
                     }
 
-                    UUID uuid = handler.getDebugProfile().getId();
+                    UUID uuid = handler.getOwner().getId();
                     CharacterData data = CharacterSaveManager.load(context.server(), uuid, slot);
 
                     if (!data.exists()) {
                         String errorKey = validateNewCharacter(context.server(), packet);
                         if (errorKey != null) {
-                            ServerConfigurationNetworking.send(handler, S2CCharacterDataPacket.from(CharacterSaveManager.loadAll(context.server(), uuid), errorKey, context.server().getRegistryManager()));
+                            ServerConfigurationNetworking.send(handler, S2CCharacterDataPacket.from(CharacterSaveManager.loadAll(context.server(), uuid), errorKey, context.server().registryAccess()));
                             return;
                         }
 
@@ -106,7 +105,7 @@ public class GarbServerPacket {
             return "screen.garb.error.invalid_skin";
         }
         if (packet.classId() != null && !packet.classId().isEmpty()) {
-            Identifier classId = Identifier.tryParse(packet.classId());
+            ResourceLocation classId = ResourceLocation.tryParse(packet.classId());
             if (classId == null || CharacterClassRegistry.get(classId).isEmpty()) {
                 return "screen.garb.error.invalid_class";
             }
@@ -114,17 +113,17 @@ public class GarbServerPacket {
         return null;
     }
 
-    public static void syncOnJoin(ServerPlayerEntity player, String name, String skinUsername) {
-        S2CPlayerCosmeticsPacket selfPacket = new S2CPlayerCosmeticsPacket(player.getUuid(), name, skinUsername);
+    public static void syncOnJoin(ServerPlayer player, String name, String skinUsername) {
+        S2CPlayerCosmeticsPacket selfPacket = new S2CPlayerCosmeticsPacket(player.getUUID(), name, skinUsername);
 
-        for (ServerPlayerEntity other : player.getServer().getPlayerManager().getPlayerList()) {
+        for (ServerPlayer other : player.getServer().getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(other, selfPacket);
 
             if (other == player) {
                 continue;
             }
-            GarbActiveCharacterCache.get(other.getUuid()).ifPresent(otherActive ->
-                    ServerPlayNetworking.send(player, new S2CPlayerCosmeticsPacket(other.getUuid(), otherActive.name(), otherActive.skinUsername()))
+            GarbActiveCharacterCache.get(other.getUUID()).ifPresent(otherActive ->
+                    ServerPlayNetworking.send(player, new S2CPlayerCosmeticsPacket(other.getUUID(), otherActive.name(), otherActive.skinUsername()))
             );
         }
     }

@@ -2,14 +2,13 @@ package net.garb.character;
 
 import com.mojang.authlib.GameProfile;
 import net.garb.data.GarbLoader;
-import net.minecraft.datafixer.DataFixTypes;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtSizeTracker;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
-
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.storage.LevelResource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,11 +22,11 @@ public class CharacterSaveManager {
     public static final int NAME_MAX_LENGTH = 32;
     private static final List<String> VANILLA_PLAYER_SUFFIXES = List.of(".dat", ".dat_old");
 
-    private record VanillaPlayer(NbtCompound nbt, long lastPlayed) {
+    private record VanillaPlayer(CompoundTag nbt, long lastPlayed) {
     }
 
     private static Path getPlayerPath(MinecraftServer server, UUID playerUuid) {
-        return server.getSavePath(WorldSavePath.ROOT).resolve("characters").resolve(playerUuid.toString());
+        return server.getWorldPath(LevelResource.ROOT).resolve("characters").resolve(playerUuid.toString());
     }
 
     private static Path getSlotPath(MinecraftServer server, UUID playerUuid, int slot) {
@@ -52,19 +51,19 @@ public class CharacterSaveManager {
     }
 
     private static VanillaPlayer loadVanillaPlayer(MinecraftServer server, GameProfile profile) {
-        NbtCompound hostData = server.getSaveProperties().getPlayerData();
-        if (server.isHost(profile) && hostData != null) {
-            return new VanillaPlayer(hostData.copy(), getLastModified(server.getSavePath(WorldSavePath.LEVEL_DAT)));
+        CompoundTag hostData = server.getWorldData().getLoadedPlayerTag();
+        if (server.isSingleplayerOwner(profile) && hostData != null) {
+            return new VanillaPlayer(hostData.copy(), getLastModified(server.getWorldPath(LevelResource.LEVEL_DATA_FILE)));
         }
-        Path playerDataDir = server.getSavePath(WorldSavePath.PLAYERDATA);
+        Path playerDataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
         for (String suffix : VANILLA_PLAYER_SUFFIXES) {
             Path path = playerDataDir.resolve(profile.getId().toString() + suffix);
             if (!Files.exists(path)) {
                 continue;
             }
             try {
-                NbtCompound nbt = NbtIo.readCompressed(path, NbtSizeTracker.ofUnlimitedBytes());
-                NbtCompound fixed = DataFixTypes.PLAYER.update(server.getDataFixer(), nbt, NbtHelper.getDataVersion(nbt, -1));
+                CompoundTag nbt = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
+                CompoundTag fixed = DataFixTypes.PLAYER.updateToCurrentVersion(server.getFixerUpper(), nbt, NbtUtils.getDataVersion(nbt, -1));
                 return new VanillaPlayer(fixed, getLastModified(path));
             } catch (IOException e) {
                 GarbLoader.LOGGER.warn("Could not read player data {}: {}", path, e.getMessage());
@@ -96,7 +95,7 @@ public class CharacterSaveManager {
         }
 
         try {
-            NbtCompound nbt = NbtIo.readCompressed(path, NbtSizeTracker.ofUnlimitedBytes());
+            CompoundTag nbt = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
             return CharacterData.fromNbt(nbt);
         } catch (IOException e) {
             e.printStackTrace();
@@ -128,7 +127,7 @@ public class CharacterSaveManager {
             return false;
         }
 
-        Path root = server.getSavePath(WorldSavePath.ROOT).resolve("characters");
+        Path root = server.getWorldPath(LevelResource.ROOT).resolve("characters");
         if (!Files.exists(root)) {
             return false;
         }
@@ -144,7 +143,7 @@ public class CharacterSaveManager {
                         continue;
                     }
                     try {
-                        NbtCompound nbt = NbtIo.readCompressed(slotPath, NbtSizeTracker.ofUnlimitedBytes());
+                        CompoundTag nbt = NbtIo.readCompressed(slotPath, NbtAccounter.unlimitedHeap());
                         CharacterData data = CharacterData.fromNbt(nbt);
                         if (data.exists() && name.equalsIgnoreCase(data.getName())) {
                             return true;

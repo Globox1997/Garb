@@ -11,17 +11,16 @@ import net.garb.network.packet.C2SCheckNamePacket;
 import net.garb.util.ClassApplier;
 import net.garb.util.PlayerModelRenderer;
 import net.garb.util.SkinLoader;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -34,14 +33,14 @@ public class CreateCharacterScreen extends Screen {
     public record CreationResult(String characterName, String skinUsername, String classId) {
     }
 
-    private record AttributeIconInfo(Identifier icon, Text label, double bonus) {
+    private record AttributeIconInfo(ResourceLocation icon, Component label, double bonus) {
     }
 
     private final Screen parent;
     private final Consumer<CreationResult> onCreate;
 
-    private TextFieldWidget characterNameField;
-    private TextFieldWidget skinUsernameField;
+    private EditBox characterNameField;
+    private EditBox skinUsernameField;
 
     private enum SkinLoadState {IDLE, LOADING, SUCCESS, ERROR}
 
@@ -49,7 +48,7 @@ public class CreateCharacterScreen extends Screen {
 
     private SkinLoadState skinLoadState = SkinLoadState.IDLE;
     private String skinErrorMessage = null;
-    private Identifier loadedSkinTexture = null;
+    private ResourceLocation loadedSkinTexture = null;
     private boolean loadedSkinSlim = false;
     private String lastSearchedSkin = "";
     private long lastSkinTypedTime = 0;
@@ -75,7 +74,7 @@ public class CreateCharacterScreen extends Screen {
     private static final int ICON_RENDER_SIZE = 9;
     private static final int ICON_GAP = 4;
 
-    private static final Identifier CLASS_BACKGROUND_TEXTURE = GarbMain.identifierOf("textures/gui/class_background.png");
+    private static final ResourceLocation CLASS_BACKGROUND_TEXTURE = GarbMain.identifierOf("textures/gui/class_background.png");
     private static final int CLASS_BG_WIDTH = 148;
     private static final int CLASS_BG_HEIGHT = 195;
     private static final int CLASS_ICON_SIZE = 32;
@@ -138,7 +137,7 @@ public class CreateCharacterScreen extends Screen {
     private static final int COLOR_CLASS_MUTED = 0xFF606060;
 
     public CreateCharacterScreen(Screen parent, Consumer<CreationResult> onCreate) {
-        super(Text.translatable("screen.garb.create_character"));
+        super(Component.translatable("screen.garb.create_character"));
         this.parent = parent;
         this.onCreate = onCreate;
     }
@@ -154,54 +153,54 @@ public class CreateCharacterScreen extends Screen {
         int fieldX = leftPanelX1 + PANEL_INNER_PADDING;
         int fieldW = leftPanelX2 - leftPanelX1 - PANEL_INNER_PADDING * 2;
 
-        String previousName = characterNameField != null ? characterNameField.getText() : null;
-        String previousSkinUsername = skinUsernameField != null ? skinUsernameField.getText() : null;
+        String previousName = characterNameField != null ? characterNameField.getValue() : null;
+        String previousSkinUsername = skinUsernameField != null ? skinUsernameField.getValue() : null;
 
-        characterNameField = new TextFieldWidget(this.textRenderer, fieldX, panelY + NAME_FIELD_Y, fieldW, FIELD_HEIGHT, Text.translatable("screen.garb.name"));
+        characterNameField = new EditBox(this.font, fieldX, panelY + NAME_FIELD_Y, fieldW, FIELD_HEIGHT, Component.translatable("screen.garb.name"));
         characterNameField.setMaxLength(CharacterSaveManager.NAME_MAX_LENGTH);
-        characterNameField.setPlaceholder(Text.translatable("screen.garb.character_name_placeholder"));
+        characterNameField.setHint(Component.translatable("screen.garb.character_name_placeholder"));
         if (previousName != null) {
-            characterNameField.setText(previousName);
+            characterNameField.setValue(previousName);
         }
-        characterNameField.setChangedListener(this::onCharacterNameChanged);
+        characterNameField.setResponder(this::onCharacterNameChanged);
         characterNameField.setFocused(true);
-        this.addSelectableChild(characterNameField);
+        this.addWidget(characterNameField);
 
-        skinUsernameField = new TextFieldWidget(this.textRenderer, fieldX, panelY + SKIN_FIELD_Y, fieldW, FIELD_HEIGHT, Text.translatable("screen.garb.skin_username"));
+        skinUsernameField = new EditBox(this.font, fieldX, panelY + SKIN_FIELD_Y, fieldW, FIELD_HEIGHT, Component.translatable("screen.garb.skin_username"));
         skinUsernameField.setMaxLength(CharacterSaveManager.NAME_MAX_LENGTH);
-        skinUsernameField.setPlaceholder(Text.translatable("screen.garb.skin_username_placeholder"));
+        skinUsernameField.setHint(Component.translatable("screen.garb.skin_username_placeholder"));
         if (previousSkinUsername != null) {
-            skinUsernameField.setText(previousSkinUsername);
+            skinUsernameField.setValue(previousSkinUsername);
         }
-        skinUsernameField.setChangedListener(this::onSkinUsernameChanged);
-        this.addSelectableChild(skinUsernameField);
+        skinUsernameField.setResponder(this::onSkinUsernameChanged);
+        this.addWidget(skinUsernameField);
 
-        if (previousSkinUsername == null && this.client != null && this.client.getSession() != null) {
-            skinUsernameField.setText(this.client.getSession().getUsername());
+        if (previousSkinUsername == null && this.minecraft != null && this.minecraft.getUser() != null) {
+            skinUsernameField.setValue(this.minecraft.getUser().getName());
         }
 
         int arrowY = panelY + (panelY2 - panelY - CLASS_ARROW_SIZE) / 2;
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("◀"), btn -> cycleClass(-1)).position(classBgX - CLASS_ARROW_GAP - CLASS_ARROW_SIZE, arrowY).size(CLASS_ARROW_SIZE, CLASS_ARROW_SIZE).build());
+        this.addRenderableWidget(Button.builder(Component.literal("◀"), btn -> cycleClass(-1)).pos(classBgX - CLASS_ARROW_GAP - CLASS_ARROW_SIZE, arrowY).size(CLASS_ARROW_SIZE, CLASS_ARROW_SIZE).build());
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("▶"), btn -> cycleClass(+1)).position(classBgX + CLASS_BG_WIDTH + CLASS_ARROW_GAP, arrowY).size(CLASS_ARROW_SIZE, CLASS_ARROW_SIZE).build());
+        this.addRenderableWidget(Button.builder(Component.literal("▶"), btn -> cycleClass(+1)).pos(classBgX + CLASS_BG_WIDTH + CLASS_ARROW_GAP, arrowY).size(CLASS_ARROW_SIZE, CLASS_ARROW_SIZE).build());
 
         int btnY = this.height - PANEL_PADDING - 20;
-        this.addDrawableChild(ButtonWidget.builder(Text.translatable("screen.garb.confirm"), btn -> confirm()).position(cx - 102, btnY).size(100, 20).build());
+        this.addRenderableWidget(Button.builder(Component.translatable("screen.garb.confirm"), btn -> confirm()).pos(cx - 102, btnY).size(100, 20).build());
 
-        this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.cancel"), btn -> this.client.setScreen(parent)).position(cx + 2, btnY).size(100, 20).build());
+        this.addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), btn -> this.minecraft.setScreen(parent)).pos(cx + 2, btnY).size(100, 20).build());
     }
 
     @Override
     public void tick() {
         super.tick();
 
-        String current = skinUsernameField.getText().trim();
+        String current = skinUsernameField.getValue().trim();
         if (!current.isEmpty() && !current.equals(lastSearchedSkin) && skinLoadState != SkinLoadState.LOADING && System.currentTimeMillis() - lastSkinTypedTime > DEBOUNCE_MS) {
             triggerSkinLoad(current);
         }
 
-        String currentName = characterNameField.getText().trim();
+        String currentName = characterNameField.getValue().trim();
         if (!currentName.isEmpty() && !currentName.equals(lastCheckedName) && nameCheckState != NameCheckState.CHECKING && System.currentTimeMillis() - lastNameTypedTime > DEBOUNCE_MS) {
             triggerNameCheck(currentName);
         }
@@ -222,10 +221,10 @@ public class CreateCharacterScreen extends Screen {
         skinErrorMessage = null;
 
         SkinLoader.loadForUsername(username, result -> {
-            if (this.client == null) {
+            if (this.minecraft == null) {
                 return;
             }
-            this.client.execute(() -> {
+            this.minecraft.execute(() -> {
                 if (!username.equals(lastSearchedSkin)) {
                     return;
                 }
@@ -250,25 +249,25 @@ public class CreateCharacterScreen extends Screen {
     }
 
     private void confirm() {
-        String charName = characterNameField.getText().trim();
+        String charName = characterNameField.getValue().trim();
         if (charName.isEmpty()) {
-            characterNameField.setPlaceholder(Text.translatable("screen.garb.name_required"));
+            characterNameField.setHint(Component.translatable("screen.garb.name_required"));
             return;
         }
         if (nameCheckState == NameCheckState.TAKEN && charName.equals(lastCheckedName)) {
             return;
         }
 
-        String skinName = skinUsernameField.getText().trim();
+        String skinName = skinUsernameField.getValue().trim();
         String classId = (!classes.isEmpty()) ? classes.get(selectedClassIndex).getId().toString() : "";
 
         onCreate.accept(new CreationResult(charName, skinName, classId));
-        this.client.setScreen(null);
+        this.minecraft.setScreen(null);
     }
 
     @Override
-    public void close() {
-        this.client.setScreen(parent);
+    public void onClose() {
+        this.minecraft.setScreen(parent);
     }
 
     @Override
@@ -281,7 +280,7 @@ public class CreateCharacterScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
 
         renderLeftPanel(context);
@@ -290,7 +289,7 @@ public class CreateCharacterScreen extends Screen {
 
         renderRightPanel(context, mouseX, mouseY);
 
-        context.drawCenteredTextWithShadow(this.textRenderer, Text.translatable("screen.garb.create_character"), this.width / 2, PANEL_PADDING, COLOR_TITLE);
+        context.drawCenteredString(this.font, Component.translatable("screen.garb.create_character"), this.width / 2, PANEL_PADDING, COLOR_TITLE);
     }
 
     private void updateLayout() {
@@ -309,47 +308,47 @@ public class CreateCharacterScreen extends Screen {
         rightPanelX2 = Math.min(this.width - PANEL_INNER_PADDING, rightPanelX1 + CLASS_BG_WIDTH);
     }
 
-    private void drawPanel(DrawContext context, int x, int y, int width, int height) {
+    private void drawPanel(GuiGraphics context, int x, int y, int width, int height) {
         int w = Math.min(width, CLASS_BG_WIDTH);
         int h = Math.min(height, CLASS_BG_HEIGHT);
         int edge = PANEL_EDGE;
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, x, y, 0, 0, w - edge, h - edge);
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, x + w - edge, y, CLASS_BG_WIDTH - edge, 0, edge, h - edge);
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, x, y + h - edge, 0, CLASS_BG_HEIGHT - edge, w - edge, edge);
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, x + w - edge, y + h - edge, CLASS_BG_WIDTH - edge, CLASS_BG_HEIGHT - edge, edge, edge);
+        context.blit(CLASS_BACKGROUND_TEXTURE, x, y, 0, 0, w - edge, h - edge);
+        context.blit(CLASS_BACKGROUND_TEXTURE, x + w - edge, y, CLASS_BG_WIDTH - edge, 0, edge, h - edge);
+        context.blit(CLASS_BACKGROUND_TEXTURE, x, y + h - edge, 0, CLASS_BG_HEIGHT - edge, w - edge, edge);
+        context.blit(CLASS_BACKGROUND_TEXTURE, x + w - edge, y + h - edge, CLASS_BG_WIDTH - edge, CLASS_BG_HEIGHT - edge, edge, edge);
     }
 
-    private void renderLeftPanel(DrawContext context) {
+    private void renderLeftPanel(GuiGraphics context) {
         int panelW = leftPanelX2 - leftPanelX1;
         int panelCx = leftPanelX1 + panelW / 2;
         int x = leftPanelX1 + PANEL_INNER_PADDING;
 
         drawPanel(context, leftPanelX1, panelY, panelW, panelY2 - panelY);
 
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, panelCx - SKIN_FRAME_WIDTH / 2, panelY + skinFrameY, SKIN_FRAME_U, SKIN_FRAME_V, SKIN_FRAME_WIDTH, SKIN_FRAME_HEIGHT);
+        context.blit(CLASS_BACKGROUND_TEXTURE, panelCx - SKIN_FRAME_WIDTH / 2, panelY + skinFrameY, SKIN_FRAME_U, SKIN_FRAME_V, SKIN_FRAME_WIDTH, SKIN_FRAME_HEIGHT);
 
-        context.drawCenteredTextWithShadow(this.textRenderer, Text.translatable("screen.garb.character"), panelCx, panelY + 8, COLOR_TITLE);
+        context.drawCenteredString(this.font, Component.translatable("screen.garb.character"), panelCx, panelY + 8, COLOR_TITLE);
 
-        context.drawTextWithShadow(this.textRenderer, Text.translatable("screen.garb.name"), x, panelY + 24, COLOR_LABEL);
+        context.drawString(this.font, Component.translatable("screen.garb.name"), x, panelY + 24, COLOR_LABEL);
         characterNameField.render(context, 0, 0, 0);
 
-        context.drawTextWithShadow(this.textRenderer, Text.translatable("screen.garb.skin_username"), x, panelY + 60, COLOR_LABEL);
+        context.drawString(this.font, Component.translatable("screen.garb.skin_username"), x, panelY + 60, COLOR_LABEL);
         skinUsernameField.render(context, 0, 0, 0);
 
         renderNameCheckStatus(context, leftPanelX2 - PANEL_INNER_PADDING, panelY + NAME_STATUS_Y);
 
         int previewY = panelY + skinFrameY + (SKIN_FRAME_HEIGHT - SKIN_PREVIEW_HEIGHT) / 2;
-        int statusY = panelY + (SKIN_FIELD_Y + FIELD_HEIGHT + skinFrameY) / 2 - this.textRenderer.fontHeight / 2;
+        int statusY = panelY + (SKIN_FIELD_Y + FIELD_HEIGHT + skinFrameY) / 2 - this.font.lineHeight / 2;
         renderSkinPreview(context, panelCx, previewY, statusY);
     }
 
-    private void renderSkinPreview(DrawContext context, int cx, int y, int statusY) {
+    private void renderSkinPreview(GuiGraphics context, int cx, int y, int statusY) {
         switch (skinLoadState) {
-            case IDLE -> context.drawCenteredTextWithShadow(this.textRenderer, Text.translatable("screen.garb.skin_preview_hint"), cx, statusY, COLOR_MUTED);
+            case IDLE -> context.drawCenteredString(this.font, Component.translatable("screen.garb.skin_preview_hint"), cx, statusY, COLOR_MUTED);
 
-            case LOADING -> context.drawCenteredTextWithShadow(this.textRenderer, Text.translatable("screen.garb.skin_loading"), cx, statusY, COLOR_LABEL);
+            case LOADING -> context.drawCenteredString(this.font, Component.translatable("screen.garb.skin_loading"), cx, statusY, COLOR_LABEL);
 
-            case ERROR -> context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(skinErrorMessage), cx, statusY, COLOR_ERROR);
+            case ERROR -> context.drawCenteredString(this.font, Component.literal(skinErrorMessage), cx, statusY, COLOR_ERROR);
 
             case SUCCESS -> {
                 if (loadedSkinTexture != null) {
@@ -359,22 +358,22 @@ public class CreateCharacterScreen extends Screen {
         }
     }
 
-    private void drawCenteredText(DrawContext context, Text text, int centerX, int y, int color) {
-        context.drawText(this.textRenderer, text, centerX - this.textRenderer.getWidth(text) / 2, y, color, false);
+    private void drawCenteredText(GuiGraphics context, Component text, int centerX, int y, int color) {
+        context.drawString(this.font, text, centerX - this.font.width(text) / 2, y, color, false);
     }
 
-    private void renderMiddlePanel(DrawContext context) {
+    private void renderMiddlePanel(GuiGraphics context) {
         int panelCx = classBgX + CLASS_BG_WIDTH / 2;
         int bgY = panelY;
 
         drawPanel(context, classBgX, bgY, CLASS_BG_WIDTH, panelY2 - panelY);
 
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, panelCx - CLASS_ICON_FRAME_SIZE / 2, bgY + 19, CLASS_BG_WIDTH, 0, CLASS_ICON_FRAME_SIZE, CLASS_ICON_FRAME_SIZE);
+        context.blit(CLASS_BACKGROUND_TEXTURE, panelCx - CLASS_ICON_FRAME_SIZE / 2, bgY + 19, CLASS_BG_WIDTH, 0, CLASS_ICON_FRAME_SIZE, CLASS_ICON_FRAME_SIZE);
 
-        context.drawCenteredTextWithShadow(this.textRenderer, Text.translatable("screen.garb.choose_class"), panelCx, bgY + 8, COLOR_TITLE);
+        context.drawCenteredString(this.font, Component.translatable("screen.garb.choose_class"), panelCx, bgY + 8, COLOR_TITLE);
 
         if (classes.isEmpty()) {
-            drawCenteredText(context, Text.translatable("screen.garb.no_classes_loaded"), panelCx, (bgY + panelY2) / 2, COLOR_CLASS_MUTED);
+            drawCenteredText(context, Component.translatable("screen.garb.no_classes_loaded"), panelCx, (bgY + panelY2) / 2, COLOR_CLASS_MUTED);
             return;
         }
 
@@ -382,41 +381,41 @@ public class CreateCharacterScreen extends Screen {
 
         int iconY = bgY + 19 + (CLASS_ICON_FRAME_SIZE - CLASS_ICON_SIZE) / 2;
         if (selected.getIcon() != null) {
-            context.drawTexture(selected.getIcon(), panelCx - CLASS_ICON_SIZE / 2, iconY, CLASS_ICON_SIZE, CLASS_ICON_SIZE, 0, 0, 16, 16, 16, 16);
+            context.blit(selected.getIcon(), panelCx - CLASS_ICON_SIZE / 2, iconY, CLASS_ICON_SIZE, CLASS_ICON_SIZE, 0, 0, 16, 16, 16, 16);
         } else {
-            drawCenteredText(context, Text.literal("?"), panelCx, iconY + 12, COLOR_CLASS_MUTED);
+            drawCenteredText(context, Component.literal("?"), panelCx, iconY + 12, COLOR_CLASS_MUTED);
         }
 
         int textY = bgY + 19 + CLASS_ICON_FRAME_SIZE + 6;
-        drawCenteredText(context, Text.literal(selected.getDisplayName()), panelCx, textY, COLOR_CLASS_TEXT);
+        drawCenteredText(context, Component.literal(selected.getDisplayName()), panelCx, textY, COLOR_CLASS_TEXT);
         textY += 12;
 
-        drawCenteredText(context, Text.literal((selectedClassIndex + 1) + " / " + classes.size()), panelCx, textY, COLOR_CLASS_MUTED);
+        drawCenteredText(context, Component.literal((selectedClassIndex + 1) + " / " + classes.size()), panelCx, textY, COLOR_CLASS_MUTED);
         textY += 12;
 
         context.fill(classBgX + 8, textY, classBgX + CLASS_BG_WIDTH - 8, textY + 1, COLOR_BORDER);
         textY += 6;
 
         if (selected.getDescription() != null && !selected.getDescription().isEmpty()) {
-            int maxY = panelY2 - 8 - this.textRenderer.fontHeight;
+            int maxY = panelY2 - 8 - this.font.lineHeight;
             for (String line : wrapText(selected.getDescription(), CLASS_BG_WIDTH - 16)) {
                 if (textY > maxY) {
                     break;
                 }
-                drawCenteredText(context, Text.literal(line), panelCx, textY, COLOR_CLASS_MUTED);
+                drawCenteredText(context, Component.literal(line), panelCx, textY, COLOR_CLASS_MUTED);
                 textY += 10;
             }
         }
     }
 
-    private void renderRightPanel(DrawContext context, int mouseX, int mouseY) {
+    private void renderRightPanel(GuiGraphics context, int mouseX, int mouseY) {
         int panelW = rightPanelX2 - rightPanelX1;
         int panelCx = rightPanelX1 + panelW / 2;
         int textX = rightPanelX1 + PANEL_INNER_PADDING;
 
         drawPanel(context, rightPanelX1, panelY, panelW, panelY2 - panelY);
 
-        context.drawCenteredTextWithShadow(this.textRenderer, Text.translatable("screen.garb.class_stats"), panelCx, panelY + 8, COLOR_TITLE);
+        context.drawCenteredString(this.font, Component.translatable("screen.garb.class_stats"), panelCx, panelY + 8, COLOR_TITLE);
 
         maxScroll = 0;
         if (classes.isEmpty()) {
@@ -436,29 +435,29 @@ public class CreateCharacterScreen extends Screen {
         listBottom = panelY2 - PANEL_INNER_PADDING;
         int contentHeight = getListContentHeight(selected);
         maxScroll = Math.max(0, contentHeight - (listBottom - listTop));
-        scrollOffset = MathHelper.clamp(scrollOffset, 0, maxScroll);
+        scrollOffset = Mth.clamp(scrollOffset, 0, maxScroll);
         scrollbarX = rightPanelX2 - PANEL_INNER_PADDING - SCROLLBAR_WIDTH;
         int listRight = maxScroll > 0 ? scrollbarX - SCROLLBAR_GAP : rightPanelX2 - PANEL_INNER_PADDING;
         int lineWidth = listRight - textX;
         boolean mouseInList = mouseX >= textX && mouseX < listRight && mouseY >= listTop && mouseY < listBottom;
-        Text tooltip = null;
+        Component tooltip = null;
 
         context.enableScissor(rightPanelX1, listTop, rightPanelX2, listBottom);
         int y = listTop - scrollOffset;
 
-        context.drawTextWithShadow(this.textRenderer, Text.translatable("screen.garb.starter_items"), textX, y, COLOR_LABEL);
+        context.drawString(this.font, Component.translatable("screen.garb.starter_items"), textX, y, COLOR_LABEL);
         y += LIST_HEADER_HEIGHT;
 
         if (selected.getStartingItems().isEmpty()) {
-            context.drawTextWithShadow(this.textRenderer, Text.literal("—"), textX, y, COLOR_MUTED);
+            context.drawString(this.font, Component.literal("—"), textX, y, COLOR_MUTED);
             y += LIST_LINE_HEIGHT;
         } else {
             for (CharacterClass.StartItem item : selected.getStartingItems()) {
-                Text itemName = item.name() != null ? item.name() : Text.literal(item.item());
-                Text fullLine = Text.literal("• ").append(itemName).append(" x" + item.count());
-                Text shownLine = fitLine("• ", itemName, " x" + item.count(), lineWidth);
-                context.drawTextWithShadow(this.textRenderer, shownLine, textX, y, COLOR_VALUE);
-                if (this.textRenderer.getWidth(fullLine) > lineWidth && mouseInList && mouseY >= y && mouseY < y + LIST_LINE_HEIGHT) {
+                Component itemName = item.name() != null ? item.name() : Component.literal(item.item());
+                Component fullLine = Component.literal("• ").append(itemName).append(" x" + item.count());
+                Component shownLine = fitLine("• ", itemName, " x" + item.count(), lineWidth);
+                context.drawString(this.font, shownLine, textX, y, COLOR_VALUE);
+                if (this.font.width(fullLine) > lineWidth && mouseInList && mouseY >= y && mouseY < y + LIST_LINE_HEIGHT) {
                     tooltip = fullLine;
                 }
                 y += LIST_LINE_HEIGHT;
@@ -467,16 +466,16 @@ public class CreateCharacterScreen extends Screen {
 
         if (!selected.getSkillPresets().isEmpty()) {
             y += LIST_SECTION_GAP;
-            context.drawTextWithShadow(this.textRenderer, Text.translatable("screen.garb.skill_presets"), textX, y, COLOR_LABEL);
+            context.drawString(this.font, Component.translatable("screen.garb.skill_presets"), textX, y, COLOR_LABEL);
             y += LIST_HEADER_HEIGHT;
 
             for (Map.Entry<String, Integer> entry : selected.getSkillPresets().entrySet()) {
-                Text skillName = Text.translatable("skill.levelz." + entry.getKey());
+                Component skillName = Component.translatable("skill.levelz." + entry.getKey());
                 String prefix = "+" + entry.getValue() + " ";
-                Text fullLine = Text.literal(prefix).append(skillName);
-                Text shownLine = fitLine(prefix, skillName, "", lineWidth);
-                context.drawTextWithShadow(this.textRenderer, shownLine, textX, y, COLOR_VALUE);
-                if (this.textRenderer.getWidth(fullLine) > lineWidth && mouseInList && mouseY >= y && mouseY < y + LIST_LINE_HEIGHT) {
+                Component fullLine = Component.literal(prefix).append(skillName);
+                Component shownLine = fitLine(prefix, skillName, "", lineWidth);
+                context.drawString(this.font, shownLine, textX, y, COLOR_VALUE);
+                if (this.font.width(fullLine) > lineWidth && mouseInList && mouseY >= y && mouseY < y + LIST_LINE_HEIGHT) {
                     tooltip = fullLine;
                 }
                 y += LIST_LINE_HEIGHT;
@@ -488,7 +487,7 @@ public class CreateCharacterScreen extends Screen {
             renderScrollbar(context);
         }
         if (tooltip != null) {
-            context.drawTooltip(this.textRenderer, tooltip, mouseX, mouseY);
+            context.renderTooltip(this.font, tooltip, mouseX, mouseY);
         }
     }
 
@@ -500,25 +499,25 @@ public class CreateCharacterScreen extends Screen {
         return height;
     }
 
-    private Text fitLine(String prefix, Text name, String suffix, int maxWidth) {
-        Text fullLine = Text.literal(prefix).append(name).append(suffix);
-        if (this.textRenderer.getWidth(fullLine) <= maxWidth) {
+    private Component fitLine(String prefix, Component name, String suffix, int maxWidth) {
+        Component fullLine = Component.literal(prefix).append(name).append(suffix);
+        if (this.font.width(fullLine) <= maxWidth) {
             return fullLine;
         }
-        int nameWidth = Math.max(0, maxWidth - this.textRenderer.getWidth(prefix + ELLIPSIS + suffix));
-        return Text.literal(prefix + this.textRenderer.trimToWidth(name.getString(), nameWidth) + ELLIPSIS + suffix);
+        int nameWidth = Math.max(0, maxWidth - this.font.width(prefix + ELLIPSIS + suffix));
+        return Component.literal(prefix + this.font.plainSubstrByWidth(name.getString(), nameWidth) + ELLIPSIS + suffix);
     }
 
-    private void renderScrollbar(DrawContext context) {
+    private void renderScrollbar(GuiGraphics context) {
         int trackHeight = listBottom - listTop;
         int innerHeight = trackHeight - SCROLLBAR_EDGE * 2;
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, scrollbarX, listTop, SCROLLBAR_U, SCROLLBAR_V, SCROLLBAR_WIDTH, SCROLLBAR_EDGE);
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, scrollbarX, listTop + SCROLLBAR_EDGE, SCROLLBAR_WIDTH, innerHeight, SCROLLBAR_U, SCROLLBAR_V + SCROLLBAR_EDGE, SCROLLBAR_WIDTH, SCROLLBAR_TEXTURE_HEIGHT - SCROLLBAR_EDGE * 2, TEXTURE_SIZE, TEXTURE_SIZE);
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, scrollbarX, listBottom - SCROLLBAR_EDGE, SCROLLBAR_U, SCROLLBAR_V + SCROLLBAR_TEXTURE_HEIGHT - SCROLLBAR_EDGE, SCROLLBAR_WIDTH, SCROLLBAR_EDGE);
+        context.blit(CLASS_BACKGROUND_TEXTURE, scrollbarX, listTop, SCROLLBAR_U, SCROLLBAR_V, SCROLLBAR_WIDTH, SCROLLBAR_EDGE);
+        context.blit(CLASS_BACKGROUND_TEXTURE, scrollbarX, listTop + SCROLLBAR_EDGE, SCROLLBAR_WIDTH, innerHeight, SCROLLBAR_U, SCROLLBAR_V + SCROLLBAR_EDGE, SCROLLBAR_WIDTH, SCROLLBAR_TEXTURE_HEIGHT - SCROLLBAR_EDGE * 2, TEXTURE_SIZE, TEXTURE_SIZE);
+        context.blit(CLASS_BACKGROUND_TEXTURE, scrollbarX, listBottom - SCROLLBAR_EDGE, SCROLLBAR_U, SCROLLBAR_V + SCROLLBAR_TEXTURE_HEIGHT - SCROLLBAR_EDGE, SCROLLBAR_WIDTH, SCROLLBAR_EDGE);
 
         int thumbTravel = Math.max(0, innerHeight - SCROLLBAR_THUMB_HEIGHT);
         int thumbY = listTop + SCROLLBAR_EDGE + (maxScroll > 0 ? thumbTravel * scrollOffset / maxScroll : 0);
-        context.drawTexture(CLASS_BACKGROUND_TEXTURE, scrollbarX + SCROLLBAR_EDGE, thumbY, SCROLLBAR_THUMB_U, SCROLLBAR_THUMB_V, SCROLLBAR_THUMB_WIDTH, SCROLLBAR_THUMB_HEIGHT);
+        context.blit(CLASS_BACKGROUND_TEXTURE, scrollbarX + SCROLLBAR_EDGE, thumbY, SCROLLBAR_THUMB_U, SCROLLBAR_THUMB_V, SCROLLBAR_THUMB_WIDTH, SCROLLBAR_THUMB_HEIGHT);
     }
 
     private boolean isOverScrollbar(double mouseX, double mouseY) {
@@ -528,13 +527,13 @@ public class CreateCharacterScreen extends Screen {
     private void scrollToMouse(double mouseY) {
         int thumbTravel = Math.max(1, listBottom - listTop - SCROLLBAR_EDGE * 2 - SCROLLBAR_THUMB_HEIGHT);
         double progress = (mouseY - listTop - SCROLLBAR_EDGE - SCROLLBAR_THUMB_HEIGHT / 2.0) / thumbTravel;
-        scrollOffset = MathHelper.clamp((int) Math.round(progress * maxScroll), 0, maxScroll);
+        scrollOffset = Mth.clamp((int) Math.round(progress * maxScroll), 0, maxScroll);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (maxScroll > 0 && mouseX >= rightPanelX1 && mouseX < rightPanelX2 && mouseY >= listTop && mouseY < listBottom) {
-            scrollOffset = MathHelper.clamp(scrollOffset - (int) Math.round(verticalAmount * SCROLL_STEP), 0, maxScroll);
+            scrollOffset = Mth.clamp(scrollOffset - (int) Math.round(verticalAmount * SCROLL_STEP), 0, maxScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
@@ -585,47 +584,47 @@ public class CreateCharacterScreen extends Screen {
         nameCheckState = taken ? NameCheckState.TAKEN : NameCheckState.AVAILABLE;
     }
 
-    private void renderNameCheckStatus(DrawContext context, int rightX, int y) {
+    private void renderNameCheckStatus(GuiGraphics context, int rightX, int y) {
         switch (nameCheckState) {
-            case CHECKING -> drawRightAlignedText(context, Text.translatable("screen.garb.checking_name"), rightX, y, COLOR_MUTED);
-            case TAKEN -> drawRightAlignedText(context, Text.translatable("screen.garb.name_taken"), rightX, y, COLOR_ERROR);
+            case CHECKING -> drawRightAlignedText(context, Component.translatable("screen.garb.checking_name"), rightX, y, COLOR_MUTED);
+            case TAKEN -> drawRightAlignedText(context, Component.translatable("screen.garb.name_taken"), rightX, y, COLOR_ERROR);
             default -> {
             }
         }
     }
 
-    private void drawRightAlignedText(DrawContext context, Text text, int rightX, int y, int color) {
-        context.drawTextWithShadow(this.textRenderer, text, rightX - this.textRenderer.getWidth(text), y, color);
+    private void drawRightAlignedText(GuiGraphics context, Component text, int rightX, int y, int color) {
+        context.drawString(this.font, text, rightX - this.font.width(text), y, color);
     }
 
     private List<AttributeIconInfo> resolveChangedAttributeIcons(CharacterClass characterClass) {
         List<AttributeIconInfo> icons = new ArrayList<>();
 
         for (Map.Entry<String, Double> entry : characterClass.getAttributes().entrySet()) {
-            Identifier attrId = Identifier.of(entry.getKey());
-            Optional<RegistryEntry.Reference<EntityAttribute>> registryEntry = Registries.ATTRIBUTE.getEntry(attrId);
+            ResourceLocation attrId = ResourceLocation.parse(entry.getKey());
+            Optional<Holder.Reference<Attribute>> registryEntry = BuiltInRegistries.ATTRIBUTE.getHolder(attrId);
             if (registryEntry.isEmpty()) {
                 continue;
             }
 
-            EntityAttribute attribute = registryEntry.get().value();
+            Attribute attribute = registryEntry.get().value();
             double defaultValue = attribute.getDefaultValue();
             double value = entry.getValue();
             if (Math.abs(value - defaultValue) < 0.0001) {
                 continue;
             }
 
-            Identifier icon = GarbMain.identifierOf("textures/attribute/" + attrId.getPath() + ".png");
-            Text label = Text.translatable(attribute.getTranslationKey());
+            ResourceLocation icon = GarbMain.identifierOf("textures/attribute/" + attrId.getPath() + ".png");
+            Component label = Component.translatable(attribute.getDescriptionId());
             icons.add(new AttributeIconInfo(icon, label, ClassApplier.getBonus(attribute, value)));
         }
 
         return icons;
     }
 
-    private int renderAttributeIcons(DrawContext context, int startX, int startY, int maxWidth, List<AttributeIconInfo> icons, int mouseX, int mouseY) {
+    private int renderAttributeIcons(GuiGraphics context, int startX, int startY, int maxWidth, List<AttributeIconInfo> icons, int mouseX, int mouseY) {
         if (icons.isEmpty()) {
-            context.drawTextWithShadow(this.textRenderer, Text.literal("—"), startX, startY, COLOR_MUTED);
+            context.drawString(this.font, Component.literal("—"), startX, startY, COLOR_MUTED);
             return startY + 12;
         }
 
@@ -635,7 +634,7 @@ public class CreateCharacterScreen extends Screen {
 
         for (AttributeIconInfo info : icons) {
             String valueStr = String.format("%+.1f", info.bonus());
-            int textWidth = this.textRenderer.getWidth(valueStr);
+            int textWidth = this.font.width(valueStr);
             int itemWidth = ICON_RENDER_SIZE + 4 + textWidth;
 
             if (x != startX && x + itemWidth > startX + maxWidth) {
@@ -645,15 +644,15 @@ public class CreateCharacterScreen extends Screen {
 
             int frameX = x - ATTRIBUTE_FRAME_OFFSET;
             int frameY = y - ATTRIBUTE_FRAME_OFFSET;
-            context.drawTexture(CLASS_BACKGROUND_TEXTURE, frameX, frameY, ATTRIBUTE_FRAME_U, ATTRIBUTE_FRAME_V, ATTRIBUTE_FRAME_SIZE, ATTRIBUTE_FRAME_SIZE);
+            context.blit(CLASS_BACKGROUND_TEXTURE, frameX, frameY, ATTRIBUTE_FRAME_U, ATTRIBUTE_FRAME_V, ATTRIBUTE_FRAME_SIZE, ATTRIBUTE_FRAME_SIZE);
 
-            context.drawTexture(info.icon(), frameX + ATTRIBUTE_FRAME_INSET, frameY + ATTRIBUTE_FRAME_INSET, ICON_RENDER_SIZE, ICON_RENDER_SIZE, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE);
+            context.blit(info.icon(), frameX + ATTRIBUTE_FRAME_INSET, frameY + ATTRIBUTE_FRAME_INSET, ICON_RENDER_SIZE, ICON_RENDER_SIZE, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE);
 
-            int textY = frameY + ATTRIBUTE_FRAME_INSET + (ICON_RENDER_SIZE - this.textRenderer.fontHeight) / 2;
-            context.drawTextWithShadow(this.textRenderer, Text.literal(valueStr), x + ICON_RENDER_SIZE + 4, textY, COLOR_VALUE);
+            int textY = frameY + ATTRIBUTE_FRAME_INSET + (ICON_RENDER_SIZE - this.font.lineHeight) / 2;
+            context.drawString(this.font, Component.literal(valueStr), x + ICON_RENDER_SIZE + 4, textY, COLOR_VALUE);
 
             if (mouseX >= frameX && mouseX < x + itemWidth && mouseY >= frameY && mouseY < frameY + ATTRIBUTE_FRAME_SIZE) {
-                context.drawTooltip(this.textRenderer, info.label(), mouseX, mouseY);
+                context.renderTooltip(this.font, info.label(), mouseX, mouseY);
             }
 
             x += itemWidth + ICON_GAP;
@@ -668,7 +667,7 @@ public class CreateCharacterScreen extends Screen {
         StringBuilder current = new StringBuilder();
         for (String word : words) {
             String test = current.isEmpty() ? word : current + " " + word;
-            if (this.textRenderer.getWidth(test) > maxPixelWidth) {
+            if (this.font.width(test) > maxPixelWidth) {
                 if (!current.isEmpty()) {
                     lines.add(current.toString());
                 }

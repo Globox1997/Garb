@@ -1,27 +1,27 @@
 package net.garb.network.packet;
 
 import net.garb.GarbMain;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
-public record S2CNameCheckResultPacket(String name, boolean taken) implements CustomPayload {
+public record S2CNameCheckResultPacket(String name, boolean taken) implements CustomPacketPayload {
 
-    public static final CustomPayload.Id<S2CNameCheckResultPacket> ID = new CustomPayload.Id<>(GarbMain.identifierOf("name_check_result"));
+    public static final CustomPacketPayload.Type<S2CNameCheckResultPacket> ID = new CustomPacketPayload.Type<>(GarbMain.identifierOf("name_check_result"));
 
-    public static final PacketCodec<PacketByteBuf, S2CNameCheckResultPacket> CODEC = PacketCodec.of(S2CNameCheckResultPacket::write, S2CNameCheckResultPacket::read);
+    public static final StreamCodec<FriendlyByteBuf, S2CNameCheckResultPacket> CODEC = StreamCodec.ofMember(S2CNameCheckResultPacket::write, S2CNameCheckResultPacket::read);
 
-    private static void write(S2CNameCheckResultPacket packet, PacketByteBuf buf) {
-        buf.writeString(packet.name() != null ? packet.name() : "");
+    private static void write(S2CNameCheckResultPacket packet, FriendlyByteBuf buf) {
+        buf.writeUtf(packet.name() != null ? packet.name() : "");
         buf.writeBoolean(packet.taken());
     }
 
-    private static S2CNameCheckResultPacket read(PacketByteBuf buf) {
-        return new S2CNameCheckResultPacket(buf.readString(), buf.readBoolean());
+    private static S2CNameCheckResultPacket read(FriendlyByteBuf buf) {
+        return new S2CNameCheckResultPacket(buf.readUtf(), buf.readBoolean());
     }
 
     @Override
-    public CustomPayload.Id<? extends CustomPayload> getId() {
+    public CustomPacketPayload.Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

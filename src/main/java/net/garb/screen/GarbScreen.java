@@ -7,17 +7,16 @@ import net.garb.network.packet.C2SSelectCharacterPacket;
 import net.garb.network.packet.S2CCharacterDataPacket;
 import net.garb.util.PlayerModelRenderer;
 import net.garb.util.SkinLoader;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ConfirmScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.PressableWidget;
-import net.minecraft.screen.ScreenTexts;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -26,7 +25,7 @@ import java.util.function.IntConsumer;
 @Environment(EnvType.CLIENT)
 public class GarbScreen extends Screen {
 
-    private record SlotSkin(Identifier textureId, boolean slim) {
+    private record SlotSkin(ResourceLocation textureId, boolean slim) {
     }
 
     private final List<S2CCharacterDataPacket.SlotInfo> slots;
@@ -46,7 +45,7 @@ public class GarbScreen extends Screen {
     private static final int COLOR_DELETE_HOVER = 0x40FFFFFF;
     private static final int CARD_MODEL_GAP = 6;
 
-    private static final Identifier CHARACTER_SLOT_TEXTURE = GarbMain.identifierOf("textures/gui/character_slot.png");
+    private static final ResourceLocation CHARACTER_SLOT_TEXTURE = GarbMain.identifierOf("textures/gui/character_slot.png");
 
     private static final int COLOR_CARD_BORDER = 0xFF555555;
     private static final int COLOR_CARD_HOVER = 0x30FFFFFF;
@@ -61,12 +60,12 @@ public class GarbScreen extends Screen {
     private static final int COLOR_THIRST = 0xFF0055AA;
     private static final int COLOR_ARMOR = 0xFF3F3F9F;
 
-    private static final Identifier ICON_HEALTH = GarbMain.identifierOf("textures/attribute/generic.max_health.png");
-    private static final Identifier ICON_HUNGER = GarbMain.identifierOf("textures/attribute/generic.hunger.png");
-    private static final Identifier ICON_XP = Identifier.ofVanilla("textures/entity/experience_orb.png");
-    private static final Identifier ICON_LEVELZ = GarbMain.identifierOf("textures/attribute/levelz_level.png");
-    private static final Identifier ICON_ARMOR = GarbMain.identifierOf("textures/attribute/generic.armor.png");
-    private static final Identifier ICON_THIRST = GarbMain.identifierOf("textures/attribute/generic.thirst.png");
+    private static final ResourceLocation ICON_HEALTH = GarbMain.identifierOf("textures/attribute/generic.max_health.png");
+    private static final ResourceLocation ICON_HUNGER = GarbMain.identifierOf("textures/attribute/generic.hunger.png");
+    private static final ResourceLocation ICON_XP = ResourceLocation.withDefaultNamespace("textures/entity/experience_orb.png");
+    private static final ResourceLocation ICON_LEVELZ = GarbMain.identifierOf("textures/attribute/levelz_level.png");
+    private static final ResourceLocation ICON_ARMOR = GarbMain.identifierOf("textures/attribute/generic.armor.png");
+    private static final ResourceLocation ICON_THIRST = GarbMain.identifierOf("textures/attribute/generic.thirst.png");
     private static final int ICON_SIZE = 9;
     private static final int XP_ICON_SIZE = 8;
     private static final int XP_ICON_U = 4;
@@ -83,7 +82,7 @@ public class GarbScreen extends Screen {
     private final List<DeleteButton> deleteButtons = new ArrayList<>();
 
     public GarbScreen(List<S2CCharacterDataPacket.SlotInfo> slots, String errorKey, Consumer<C2SSelectCharacterPacket> selectCallback, Runnable exitCallback, IntConsumer deleteCallback) {
-        super(Text.translatable("screen.garb.title"));
+        super(Component.translatable("screen.garb.title"));
         this.slots = slots;
         this.slotSkins = new ArrayList<>();
         for (int i = 0; i < slots.size(); i++) {
@@ -126,52 +125,52 @@ public class GarbScreen extends Screen {
             final int slot = i;
             int cardX = startX + i * (CARD_WIDTH + CARD_GAP);
 
-            String label = slots.get(i).exists() ? Text.translatable("screen.garb.select").getString() : Text.translatable("screen.garb.create").getString();
+            String label = slots.get(i).exists() ? Component.translatable("screen.garb.select").getString() : Component.translatable("screen.garb.create").getString();
 
-            this.addDrawableChild(ButtonWidget.builder(Text.literal(label), btn -> {
+            this.addRenderableWidget(Button.builder(Component.literal(label), btn -> {
                 if (slots.get(slot).exists()) {
                     selectCallback.accept(new C2SSelectCharacterPacket(slot, null, null, null));
-                    this.client.setScreen(null);
+                    this.minecraft.setScreen(null);
                 } else {
-                    this.client.setScreen(new CreateCharacterScreen(this, result -> {
+                    this.minecraft.setScreen(new CreateCharacterScreen(this, result -> {
                         selectCallback.accept(new C2SSelectCharacterPacket(slot, result.characterName(), result.skinUsername(), result.classId()));
                     }));
                 }
-            }).position(cardX, buttonY).size(CARD_WIDTH, BUTTON_HEIGHT).build());
+            }).pos(cardX, buttonY).size(CARD_WIDTH, BUTTON_HEIGHT).build());
 
             if (slots.get(i).exists()) {
                 DeleteButton deleteButton = new DeleteButton(cardX + CARD_WIDTH - CARD_PADDING - DELETE_BUTTON_SIZE, cardsY + CARD_PADDING, () -> confirmDelete(slot));
-                deleteButton.setTooltip(Tooltip.of(Text.translatable("screen.garb.delete")));
-                this.deleteButtons.add(this.addSelectableChild(deleteButton));
+                deleteButton.setTooltip(Tooltip.create(Component.translatable("screen.garb.delete")));
+                this.deleteButtons.add(this.addWidget(deleteButton));
             }
         }
 
-        this.addDrawableChild(ButtonWidget.builder(Text.translatable("screen.garb.exit"), btn -> exitCallback.run())
-                .tooltip(Tooltip.of(Text.translatable("menu.disconnect")))
-                .position(this.width - EXIT_BUTTON_SIZE - EXIT_BUTTON_MARGIN, EXIT_BUTTON_MARGIN)
+        this.addRenderableWidget(Button.builder(Component.translatable("screen.garb.exit"), btn -> exitCallback.run())
+                .tooltip(Tooltip.create(Component.translatable("menu.disconnect")))
+                .pos(this.width - EXIT_BUTTON_SIZE - EXIT_BUTTON_MARGIN, EXIT_BUTTON_MARGIN)
                 .size(EXIT_BUTTON_SIZE, EXIT_BUTTON_SIZE).build());
     }
 
     private void confirmDelete(int slot) {
-        this.client.setScreen(new ConfirmScreen(confirmed -> {
-            this.client.setScreen(this);
+        this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
+            this.minecraft.setScreen(this);
             if (confirmed) {
                 deleteCallback.accept(slot);
             }
-        }, Text.translatable("screen.garb.delete_title"), Text.translatable("screen.garb.delete_confirm"), ScreenTexts.YES, ScreenTexts.NO));
+        }, Component.translatable("screen.garb.delete_title"), Component.translatable("screen.garb.delete_confirm"), CommonComponents.GUI_YES, CommonComponents.GUI_NO));
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
 
         int totalWidth = slots.size() * CARD_WIDTH + (slots.size() - 1) * CARD_GAP;
         int startX = (this.width - totalWidth) / 2;
         int cardsY = (this.height - CARD_HEIGHT) / 2;
 
-        context.drawCenteredTextWithShadow(this.textRenderer, Text.translatable("screen.garb.title"), this.width / 2, cardsY - 24, COLOR_TITLE);
+        context.drawCenteredString(this.font, Component.translatable("screen.garb.title"), this.width / 2, cardsY - 24, COLOR_TITLE);
         if (errorKey != null && !errorKey.isEmpty()) {
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.translatable(errorKey), this.width / 2, cardsY - 12, COLOR_ERROR);
+            context.drawCenteredString(this.font, Component.translatable(errorKey), this.width / 2, cardsY - 12, COLOR_ERROR);
         }
 
         for (int i = 0; i < slots.size(); i++) {
@@ -185,9 +184,9 @@ public class GarbScreen extends Screen {
         }
     }
 
-    private void drawCard(DrawContext context, S2CCharacterDataPacket.SlotInfo slot, int index, int x, int y, boolean hovered) {
+    private void drawCard(GuiGraphics context, S2CCharacterDataPacket.SlotInfo slot, int index, int x, int y, boolean hovered) {
 
-        context.drawTexture(CHARACTER_SLOT_TEXTURE, x, y, 0, 0, CARD_WIDTH, CARD_HEIGHT);
+        context.blit(CHARACTER_SLOT_TEXTURE, x, y, 0, 0, CARD_WIDTH, CARD_HEIGHT);
         if (hovered) {
             context.fill(x + 1, y + 1, x + CARD_WIDTH - 2, y + CARD_HEIGHT - 2, COLOR_CARD_HOVER);
         }
@@ -196,7 +195,7 @@ public class GarbScreen extends Screen {
         int textY = y + CARD_PADDING;
         int lineHeight = 12;
 
-        context.drawText(this.textRenderer, Text.translatable("screen.garb.slot", index + 1), textX, textY, COLOR_CARD_TEXT, false);
+        context.drawString(this.font, Component.translatable("screen.garb.slot", index + 1), textX, textY, COLOR_CARD_TEXT, false);
         textY += lineHeight + 4;
 
         context.fill(x + CARD_PADDING, textY, x + CARD_WIDTH - CARD_PADDING, textY + 1, COLOR_CARD_BORDER);
@@ -204,12 +203,12 @@ public class GarbScreen extends Screen {
 
         if (!slot.exists()) {
             int emptyY = y + CARD_HEIGHT / 2 - 10;
-            drawCenteredText(context, Text.translatable("screen.garb.empty"), x + CARD_WIDTH / 2, emptyY, COLOR_EMPTY_TEXT);
+            drawCenteredText(context, Component.translatable("screen.garb.empty"), x + CARD_WIDTH / 2, emptyY, COLOR_EMPTY_TEXT);
             return;
         }
 
         if (slot.name() != null && !slot.name().isEmpty()) {
-            drawCenteredText(context, Text.literal(slot.name()), x + CARD_WIDTH / 2, textY, COLOR_CARD_TEXT);
+            drawCenteredText(context, Component.literal(slot.name()), x + CARD_WIDTH / 2, textY, COLOR_CARD_TEXT);
             textY += lineHeight;
         }
 
@@ -217,43 +216,43 @@ public class GarbScreen extends Screen {
         if (skin != null) {
             PlayerModelRenderer.draw(context, skin.textureId(), skin.slim(), slot.armor(), slot.backItem(), slot.beltItem(), x + CARD_WIDTH / 2, textY, CARD_MODEL_HEIGHT);
         } else {
-            drawCenteredText(context, Text.literal("..."), x + CARD_WIDTH / 2, textY + (CARD_MODEL_HEIGHT - this.textRenderer.fontHeight) / 2, COLOR_EMPTY_TEXT);
+            drawCenteredText(context, Component.literal("..."), x + CARD_WIDTH / 2, textY + (CARD_MODEL_HEIGHT - this.font.lineHeight) / 2, COLOR_EMPTY_TEXT);
         }
         textY += CARD_MODEL_HEIGHT + CARD_MODEL_GAP;
 
         int secondColumnX = textX + STAT_COLUMN_WIDTH;
-        Text healthText = Text.literal((int) Math.ceil(slot.health()) + "/" + Math.round(slot.maxHealth()));
+        Component healthText = Component.literal((int) Math.ceil(slot.health()) + "/" + Math.round(slot.maxHealth()));
         drawIconStat(context, ICON_HEALTH, healthText, textX, textY, COLOR_HP);
-        drawIconStat(context, ICON_HUNGER, Text.literal(slot.foodLevel() + "/" + MAX_FOOD_LEVEL), secondColumnX, textY, COLOR_HUNGER);
+        drawIconStat(context, ICON_HUNGER, Component.literal(slot.foodLevel() + "/" + MAX_FOOD_LEVEL), secondColumnX, textY, COLOR_HUNGER);
         textY += lineHeight + 2;
 
-        drawIconStat(context, ICON_ARMOR, Text.literal(String.valueOf(slot.armorPoints())), textX, textY, COLOR_ARMOR);
+        drawIconStat(context, ICON_ARMOR, Component.literal(String.valueOf(slot.armorPoints())), textX, textY, COLOR_ARMOR);
         if (slot.thirstLevel() >= 0) {
-            drawIconStat(context, ICON_THIRST, Text.literal(slot.thirstLevel() + "/" + MAX_THIRST_LEVEL), secondColumnX, textY, COLOR_THIRST);
+            drawIconStat(context, ICON_THIRST, Component.literal(slot.thirstLevel() + "/" + MAX_THIRST_LEVEL), secondColumnX, textY, COLOR_THIRST);
         }
         textY += lineHeight + 2;
 
-        drawIconStat(context, ICON_XP, Text.translatable("screen.garb.level", slot.xpLevel()), textX, textY, COLOR_XP);
+        drawIconStat(context, ICON_XP, Component.translatable("screen.garb.level", slot.xpLevel()), textX, textY, COLOR_XP);
         if (slot.levelZLevel() >= 0) {
-            drawIconStat(context, ICON_LEVELZ, Text.translatable("screen.garb.level", slot.levelZLevel()), secondColumnX, textY, COLOR_XP);
+            drawIconStat(context, ICON_LEVELZ, Component.translatable("screen.garb.level", slot.levelZLevel()), secondColumnX, textY, COLOR_XP);
         }
         textY += lineHeight + 2;
 
-        context.drawText(this.textRenderer, Text.translatable("screen.garb.last_played"), textX, textY, COLOR_LABEL, false);
-        context.drawText(this.textRenderer, formatLastPlayed(slot.lastPlayed()), textX, textY + lineHeight, COLOR_CARD_TEXT, false);
+        context.drawString(this.font, Component.translatable("screen.garb.last_played"), textX, textY, COLOR_LABEL, false);
+        context.drawString(this.font, formatLastPlayed(slot.lastPlayed()), textX, textY + lineHeight, COLOR_CARD_TEXT, false);
     }
 
-    private void drawCenteredText(DrawContext context, Text text, int centerX, int y, int color) {
-        context.drawText(this.textRenderer, text, centerX - this.textRenderer.getWidth(text) / 2, y, color, false);
+    private void drawCenteredText(GuiGraphics context, Component text, int centerX, int y, int color) {
+        context.drawString(this.font, text, centerX - this.font.width(text) / 2, y, color, false);
     }
 
     private boolean isMouseOverCard(int mouseX, int mouseY, int cardX, int cardY) {
         return mouseX >= cardX && mouseX <= cardX + CARD_WIDTH && mouseY >= cardY && mouseY <= cardY + CARD_HEIGHT;
     }
 
-    private Text formatLastPlayed(long timestamp) {
+    private Component formatLastPlayed(long timestamp) {
         if (timestamp <= 0) {
-            return Text.of("-");
+            return Component.nullToEmpty("-");
         }
         long diff = System.currentTimeMillis() - timestamp;
         long minutes = diff / 60000;
@@ -261,35 +260,35 @@ public class GarbScreen extends Screen {
         long days = hours / 24;
 
         if (days > 0) {
-            return Text.translatable("screen.garb.last_played.d_ago", days);
+            return Component.translatable("screen.garb.last_played.d_ago", days);
         }
         if (hours > 0) {
-            return Text.translatable("screen.garb.last_played.h_ago", hours);
+            return Component.translatable("screen.garb.last_played.h_ago", hours);
         }
         if (minutes > 0) {
-            return Text.translatable("screen.garb.last_played.m_ago", minutes);
+            return Component.translatable("screen.garb.last_played.m_ago", minutes);
         }
-        return Text.translatable("screen.garb.last_played.just_now");
+        return Component.translatable("screen.garb.last_played.just_now");
     }
 
-    private void drawIconStat(DrawContext context, Identifier icon, Text valueText, int x, int y, int color) {
+    private void drawIconStat(GuiGraphics context, ResourceLocation icon, Component valueText, int x, int y, int color) {
         if (icon.equals(ICON_XP)) {
-            context.setShaderColor(0.5f, 1.0f, 0.2f, 1.0f);
-            context.drawTexture(icon, x, y + (ICON_SIZE - XP_ICON_SIZE) / 2, XP_ICON_SIZE, XP_ICON_SIZE, XP_ICON_U, XP_ICON_V, XP_ICON_SIZE, XP_ICON_SIZE, XP_TEXTURE_SIZE, XP_TEXTURE_SIZE);
-            context.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+            context.setColor(0.5f, 1.0f, 0.2f, 1.0f);
+            context.blit(icon, x, y + (ICON_SIZE - XP_ICON_SIZE) / 2, XP_ICON_SIZE, XP_ICON_SIZE, XP_ICON_U, XP_ICON_V, XP_ICON_SIZE, XP_ICON_SIZE, XP_TEXTURE_SIZE, XP_TEXTURE_SIZE);
+            context.setColor(1.0f, 1.0f, 1.0f, 1.0f);
         } else {
-            context.drawTexture(icon, x, y, ICON_SIZE, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE);
+            context.blit(icon, x, y, ICON_SIZE, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE);
         }
-        int textY = y + (ICON_SIZE - this.textRenderer.fontHeight) / 2;
-        context.drawText(this.textRenderer, valueText, x + ICON_SIZE + 4, textY, color, false);
+        int textY = y + (ICON_SIZE - this.font.lineHeight) / 2;
+        context.drawString(this.font, valueText, x + ICON_SIZE + 4, textY, color, false);
     }
 
-    private static class DeleteButton extends PressableWidget {
+    private static class DeleteButton extends AbstractButton {
 
         private final Runnable onPress;
 
         DeleteButton(int x, int y, Runnable onPress) {
-            super(x, y, DELETE_BUTTON_SIZE, DELETE_BUTTON_SIZE, Text.translatable("screen.garb.delete"));
+            super(x, y, DELETE_BUTTON_SIZE, DELETE_BUTTON_SIZE, Component.translatable("screen.garb.delete"));
             this.onPress = onPress;
         }
 
@@ -299,16 +298,16 @@ public class GarbScreen extends Screen {
         }
 
         @Override
-        protected void renderWidget(DrawContext context, int mouseX, int mouseY, float delta) {
-            context.drawTexture(CHARACTER_SLOT_TEXTURE, getX(), getY(), DELETE_BUTTON_U, DELETE_BUTTON_V, DELETE_BUTTON_SIZE, DELETE_BUTTON_SIZE);
-            if (isSelected()) {
+        protected void renderWidget(GuiGraphics context, int mouseX, int mouseY, float delta) {
+            context.blit(CHARACTER_SLOT_TEXTURE, getX(), getY(), DELETE_BUTTON_U, DELETE_BUTTON_V, DELETE_BUTTON_SIZE, DELETE_BUTTON_SIZE);
+            if (isHoveredOrFocused()) {
                 context.fill(getX(), getY(), getX() + DELETE_BUTTON_SIZE, getY() + DELETE_BUTTON_SIZE, COLOR_DELETE_HOVER);
             }
         }
 
         @Override
-        protected void appendClickableNarrations(NarrationMessageBuilder builder) {
-            appendDefaultNarrations(builder);
+        protected void updateWidgetNarration(NarrationElementOutput builder) {
+            defaultButtonNarrationText(builder);
         }
     }
 }

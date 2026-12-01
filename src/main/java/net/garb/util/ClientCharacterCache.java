@@ -1,16 +1,15 @@
 package net.garb.util;
 
-import net.minecraft.client.util.SkinTextures;
-
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.resources.PlayerSkin;
 
 public class ClientCharacterCache {
 
     private static final Map<UUID, String> NAMES = new ConcurrentHashMap<>();
-    private static final Map<UUID, SkinTextures> SKINS = new ConcurrentHashMap<>();
+    private static final Map<UUID, PlayerSkin> SKINS = new ConcurrentHashMap<>();
 
     public static void setName(UUID uuid, String name) {
         if (name != null && !name.isEmpty()) {
@@ -24,11 +23,11 @@ public class ClientCharacterCache {
         return Optional.ofNullable(NAMES.get(uuid));
     }
 
-    public static void setSkin(UUID uuid, SkinTextures textures) {
+    public static void setSkin(UUID uuid, PlayerSkin textures) {
         SKINS.put(uuid, textures);
     }
 
-    public static Optional<SkinTextures> getSkin(UUID uuid) {
+    public static Optional<PlayerSkin> getSkin(UUID uuid) {
         return Optional.ofNullable(SKINS.get(uuid));
     }
 

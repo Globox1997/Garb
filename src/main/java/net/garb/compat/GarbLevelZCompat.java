@@ -7,8 +7,7 @@ import net.levelz.level.PlayerSkill;
 import net.levelz.level.Skill;
 import net.levelz.util.LevelHelper;
 import net.levelz.util.PacketHelper;
-import net.minecraft.server.network.ServerPlayerEntity;
-
+import net.minecraft.server.level.ServerPlayer;
 import java.util.Map;
 import java.util.Optional;
 
@@ -18,7 +17,7 @@ public class GarbLevelZCompat {
         return LevelManager.SKILLS.values().stream().filter(skill -> skill.getKey().equals(key)).findFirst();
     }
 
-    public static void applySkillPresets(ServerPlayerEntity player, Map<String, Integer> skillPresets) {
+    public static void applySkillPresets(ServerPlayer player, Map<String, Integer> skillPresets) {
         LevelManager levelManager = ((LevelManagerAccess) player).getLevelManager();
 
         for (Map.Entry<String, Integer> entry : skillPresets.entrySet()) {

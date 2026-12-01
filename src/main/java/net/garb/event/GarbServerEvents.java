@@ -6,23 +6,23 @@ import net.garb.character.CharacterSaveManager;
 import net.garb.character.GarbActiveCharacterCache;
 import net.garb.character.GarbPlayerManager;
 import net.garb.util.ClassApplier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 
 public class GarbServerEvents {
 
-    public static void onPlayerDisconnect(ServerPlayNetworkHandler context, MinecraftServer server) {
-        if (server.isOnThread()) {
+    public static void onPlayerDisconnect(ServerGamePacketListenerImpl context, MinecraftServer server) {
+        if (server.isSameThread()) {
             saveCurrentCharacter(context.getPlayer(), server);
         } else {
             server.execute(() -> saveCurrentCharacter(context.getPlayer(), server));
         }
     }
 
-    public static void onPlayerDeath(ServerPlayerEntity player) {
-        int slot = GarbPlayerManager.getSelection(player.getUuid());
+    public static void onPlayerDeath(ServerPlayer player) {
+        int slot = GarbPlayerManager.getSelection(player.getUUID());
         if (slot == -1) {
             return;
         }
@@ -30,13 +30,13 @@ public class GarbServerEvents {
         if (server == null) {
             return;
         }
-        CharacterData data = CharacterSaveManager.load(server, player.getUuid(), slot);
+        CharacterData data = CharacterSaveManager.load(server, player.getUUID(), slot);
         data.setHealth(player.getMaxHealth());
-        CharacterSaveManager.save(server, player.getUuid(), slot, data);
+        CharacterSaveManager.save(server, player.getUUID(), slot, data);
     }
 
-    public static void onPlayerRespawn(ServerPlayerEntity oldPlayer, ServerPlayerEntity newPlayer, boolean alive) {
-        int slot = GarbPlayerManager.getSelection(newPlayer.getUuid());
+    public static void onPlayerRespawn(ServerPlayer oldPlayer, ServerPlayer newPlayer, boolean alive) {
+        int slot = GarbPlayerManager.getSelection(newPlayer.getUUID());
         if (slot == -1) {
             return;
         }
@@ -44,8 +44,8 @@ public class GarbServerEvents {
         if (server == null) {
             return;
         }
-        CharacterData data = CharacterSaveManager.load(server, newPlayer.getUuid(), slot);
-        Identifier classId = Identifier.tryParse(data.getClassId());
+        CharacterData data = CharacterSaveManager.load(server, newPlayer.getUUID(), slot);
+        ResourceLocation classId = ResourceLocation.tryParse(data.getClassId());
         if (classId == null) {
             return;
         }
@@ -55,18 +55,18 @@ public class GarbServerEvents {
         });
     }
 
-    public static void saveCurrentCharacter(ServerPlayerEntity player, MinecraftServer server) {
-        int slot = GarbPlayerManager.getAndRemoveSelection(player.getUuid());
+    public static void saveCurrentCharacter(ServerPlayer player, MinecraftServer server) {
+        int slot = GarbPlayerManager.getAndRemoveSelection(player.getUUID());
         if (slot == -1) {
             return;
         }
 
-        CharacterData data = CharacterSaveManager.load(server, player.getUuid(), slot);
+        CharacterData data = CharacterSaveManager.load(server, player.getUUID(), slot);
 
         data.captureFromPlayer(player);
-        CharacterSaveManager.save(server, player.getUuid(), slot, data);
+        CharacterSaveManager.save(server, player.getUUID(), slot, data);
 
-        GarbActiveCharacterCache.clear(player.getUuid());
+        GarbActiveCharacterCache.clear(player.getUUID());
     }
 
 }

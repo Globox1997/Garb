@@ -7,49 +7,48 @@ import net.garb.GarbMain;
 import net.garb.character.CharacterClass;
 import net.garb.compat.GarbLevelZCompat;
 import net.garb.data.GarbLoader;
-import net.minecraft.command.argument.ItemStringReader;
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.entity.attribute.EntityAttributeInstance;
-import net.minecraft.entity.attribute.EntityAttributeModifier;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.commands.arguments.item.ItemParser;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.item.ItemStack;
 import java.util.Optional;
 
 public class ClassApplier {
 
-    public static final Identifier CLASS_MODIFIER_ID = GarbMain.identifierOf("class");
+    public static final ResourceLocation CLASS_MODIFIER_ID = GarbMain.identifierOf("class");
     private static final double EPSILON = 0.0001;
 
-    public static void applyToNewCharacter(ServerPlayerEntity player, CharacterClass characterClass) {
+    public static void applyToNewCharacter(ServerPlayer player, CharacterClass characterClass) {
         applyAttributes(player, characterClass);
         giveStartingItems(player, characterClass);
         applySkillPresets(player, characterClass);
         player.setHealth(player.getMaxHealth());
     }
 
-    public static void applyOnLogin(ServerPlayerEntity player, CharacterClass characterClass) {
+    public static void applyOnLogin(ServerPlayer player, CharacterClass characterClass) {
         applyAttributes(player, characterClass);
     }
 
-    public static double getBonus(EntityAttribute attribute, double classValue) {
+    public static double getBonus(Attribute attribute, double classValue) {
         return classValue - attribute.getDefaultValue();
     }
 
-    private static void applyAttributes(ServerPlayerEntity player, CharacterClass characterClass) {
+    private static void applyAttributes(ServerPlayer player, CharacterClass characterClass) {
         for (var entry : characterClass.getAttributes().entrySet()) {
-            Optional<RegistryEntry.Reference<EntityAttribute>> attributeEntry = Registries.ATTRIBUTE.getEntry(Identifier.of(entry.getKey()));
+            Optional<Holder.Reference<Attribute>> attributeEntry = BuiltInRegistries.ATTRIBUTE.getHolder(ResourceLocation.parse(entry.getKey()));
             if (attributeEntry.isEmpty()) {
                 continue;
             }
-            EntityAttributeInstance instance = player.getAttributeInstance(attributeEntry.get());
+            AttributeInstance instance = player.getAttribute(attributeEntry.get());
             if (instance == null) {
                 continue;
             }
-            EntityAttribute attribute = attributeEntry.get().value();
+            Attribute attribute = attributeEntry.get().value();
             double classValue = entry.getValue();
             double defaultValue = attribute.getDefaultValue();
 
@@ -60,24 +59,24 @@ public class ClassApplier {
             instance.removeModifier(CLASS_MODIFIER_ID);
             double bonus = getBonus(attribute, classValue);
             if (Math.abs(bonus) > EPSILON) {
-                instance.addPersistentModifier(new EntityAttributeModifier(CLASS_MODIFIER_ID, bonus, EntityAttributeModifier.Operation.ADD_VALUE));
+                instance.addPermanentModifier(new AttributeModifier(CLASS_MODIFIER_ID, bonus, AttributeModifier.Operation.ADD_VALUE));
             }
         }
     }
 
-    private static void giveStartingItems(ServerPlayerEntity player, CharacterClass characterClass) {
-        ItemStringReader itemStringReader = new ItemStringReader(player.getRegistryManager());
+    private static void giveStartingItems(ServerPlayer player, CharacterClass characterClass) {
+        ItemParser itemStringReader = new ItemParser(player.registryAccess());
         for (CharacterClass.StartItem startItem : characterClass.getStartingItems()) {
             try {
-                ItemStringReader.ItemResult result = itemStringReader.consume(new StringReader(startItem.item()));
-                player.getInventory().insertStack(new ItemStack(result.item(), startItem.count(), result.components()));
+                ItemParser.ItemResult result = itemStringReader.parse(new StringReader(startItem.item()));
+                player.getInventory().add(new ItemStack(result.item(), startItem.count(), result.components()));
             } catch (CommandSyntaxException e) {
                 GarbLoader.LOGGER.warn("Could not give starting item {} of class {}: {}", startItem.item(), characterClass.getId(), e.getMessage());
             }
         }
     }
 
-    private static void applySkillPresets(ServerPlayerEntity player, CharacterClass characterClass) {
+    private static void applySkillPresets(ServerPlayer player, CharacterClass characterClass) {
         if (characterClass.getSkillPresets().isEmpty()) {
             return;
         }

@@ -11,9 +11,8 @@ import net.garb.screen.CreateCharacterScreen;
 import net.garb.screen.GarbScreen;
 import net.garb.util.ClientCharacterCache;
 import net.garb.util.SkinLoader;
-import net.minecraft.client.util.SkinTextures;
-import net.minecraft.text.Text;
-
+import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.network.chat.Component;
 import java.util.function.Consumer;
 
 @Environment(EnvType.CLIENT)
@@ -23,7 +22,7 @@ public class GarbClientPacket {
         ClientConfigurationNetworking.registerGlobalReceiver(S2CCharacterDataPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
                 Consumer<C2SSelectCharacterPacket> onSelect = ClientConfigurationNetworking::send;
-                Runnable onExit = () -> context.responseSender().disconnect(Text.translatable("disconnect.quitting"));
+                Runnable onExit = () -> context.responseSender().disconnect(Component.translatable("disconnect.quitting"));
                 context.client().setScreen(new GarbScreen(packet.slots(), packet.errorKey(), onSelect, onExit, slot -> ClientConfigurationNetworking.send(new C2SDeleteCharacterPacket(slot))));
             });
         });
@@ -36,7 +35,7 @@ public class GarbClientPacket {
         });
         ClientConfigurationNetworking.registerGlobalReceiver(S2CNameCheckResultPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                if (context.client().currentScreen instanceof CreateCharacterScreen screen) {
+                if (context.client().screen instanceof CreateCharacterScreen screen) {
                     screen.onNameCheckResult(packet.name(), packet.taken());
                 }
             });
@@ -48,9 +47,9 @@ public class GarbClientPacket {
                 if (packet.skinUsername() != null && !packet.skinUsername().isEmpty()) {
                     SkinLoader.loadForUsername(packet.skinUsername(), result -> context.client().execute(() -> {
                         if (result.success()) {
-                            SkinTextures textures = new SkinTextures(
+                            PlayerSkin textures = new PlayerSkin(
                                     result.textureId(), null, null, null,
-                                    result.slim() ? SkinTextures.Model.SLIM : SkinTextures.Model.WIDE,
+                                    result.slim() ? PlayerSkin.Model.SLIM : PlayerSkin.Model.WIDE,
                                     true
                             );
                             ClientCharacterCache.setSkin(packet.playerId(), textures);

@@ -11,14 +11,14 @@ import net.garb.GarbMain;
 import net.garb.character.CharacterClass;
 import net.garb.character.CharacterClassRegistry;
 import net.garb.init.ConfigInit;
-import net.minecraft.command.argument.ItemStringReader;
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.minecraft.commands.arguments.item.ItemParser;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.item.ItemStack;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -29,28 +29,28 @@ import java.util.*;
 public class GarbLoader implements SimpleSynchronousResourceReloadListener {
 
     public static final Logger LOGGER = LogManager.getLogger("Garb");
-    public static final Identifier ID = GarbMain.identifierOf("garb_loader");
+    public static final ResourceLocation ID = GarbMain.identifierOf("garb_loader");
 
     private static final List<String> DEFAULT = List.of("garb:archer", "garb:farmer", "garb:miner", "garb:nomad", "garb:warrior");
 
-    private final RegistryWrapper.WrapperLookup registries;
+    private final HolderLookup.Provider registries;
 
-    public GarbLoader(RegistryWrapper.WrapperLookup registries) {
+    public GarbLoader(HolderLookup.Provider registries) {
         this.registries = registries;
     }
 
     @Override
-    public Identifier getFabricId() {
+    public ResourceLocation getFabricId() {
         return ID;
     }
 
     @Override
-    public void reload(ResourceManager resourceManager) {
+    public void onResourceManagerReload(ResourceManager resourceManager) {
         CharacterClassRegistry.clear();
-        ItemStringReader itemStringReader = new ItemStringReader(this.registries);
+        ItemParser itemStringReader = new ItemParser(this.registries);
 
-        resourceManager.findResources("classes", id -> id.getPath().endsWith(".json")).forEach((id, resource) -> {
-            try (InputStream stream = resource.getInputStream()) {
+        resourceManager.listResources("classes", id -> id.getPath().endsWith(".json")).forEach((id, resource) -> {
+            try (InputStream stream = resource.open()) {
                 JsonObject json = JsonParser.parseReader(new InputStreamReader(stream)).getAsJsonObject();
 
                 if (!ConfigInit.CONFIG.defaultClasses && DEFAULT.contains(json.get("id").getAsString())) {
@@ -66,11 +66,11 @@ public class GarbLoader implements SimpleSynchronousResourceReloadListener {
         LOGGER.info("Loaded {} classes total", CharacterClassRegistry.getAll().size());
     }
 
-    private CharacterClass parse(JsonObject json, ItemStringReader itemStringReader) {
+    private CharacterClass parse(JsonObject json, ItemParser itemStringReader) {
         String classId = json.get("id").getAsString();
-        Identifier id = Identifier.of(classId);
+        ResourceLocation id = ResourceLocation.parse(classId);
         String displayName = json.get("display_name").getAsString();
-        Identifier icon = Identifier.of(json.get("icon").getAsString());
+        ResourceLocation icon = ResourceLocation.parse(json.get("icon").getAsString());
 
         String description = json.has("description") ? json.get("description").getAsString() : "";
 
@@ -78,7 +78,7 @@ public class GarbLoader implements SimpleSynchronousResourceReloadListener {
         if (json.has("attributes")) {
             for (Map.Entry<String, JsonElement> attr : json.getAsJsonObject("attributes").entrySet()) {
 
-                Optional<RegistryEntry.Reference<EntityAttribute>> entityAttribute = Registries.ATTRIBUTE.getEntry(Identifier.of(attr.getKey()));
+                Optional<Holder.Reference<Attribute>> entityAttribute = BuiltInRegistries.ATTRIBUTE.getHolder(ResourceLocation.parse(attr.getKey()));
                 if (entityAttribute.isEmpty()) {
                     LOGGER.warn("Attribute {} is not a usable attribute in class {}.", attr.getKey(), classId);
                     continue;
@@ -94,7 +94,7 @@ public class GarbLoader implements SimpleSynchronousResourceReloadListener {
                 String item = obj.get("item").getAsString();
                 ItemStack stack;
                 try {
-                    ItemStringReader.ItemResult result = itemStringReader.consume(new StringReader(item));
+                    ItemParser.ItemResult result = itemStringReader.parse(new StringReader(item));
                     stack = new ItemStack(result.item(), 1, result.components());
                 } catch (CommandSyntaxException e) {
                     LOGGER.warn("Item {} is an invalid item in class {}: {}", item, classId, e.getMessage());
@@ -105,7 +105,7 @@ public class GarbLoader implements SimpleSynchronousResourceReloadListener {
                     continue;
                 }
                 int count = obj.has("count") ? obj.get("count").getAsInt() : 1;
-                startingItems.add(new CharacterClass.StartItem(item, count, stack.getName()));
+                startingItems.add(new CharacterClass.StartItem(item, count, stack.getHoverName()));
             }
         }
 

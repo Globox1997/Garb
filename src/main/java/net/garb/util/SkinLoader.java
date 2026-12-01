@@ -4,13 +4,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
+import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.ResourceLocation;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -74,12 +73,12 @@ public class SkinLoader {
                     return;
                 }
 
-                MinecraftClient.getInstance().execute(() -> {
+                Minecraft.getInstance().execute(() -> {
                     try {
                         NativeImage image = NativeImage.read(new ByteArrayInputStream(imageBytes));
-                        Identifier textureId = Identifier.of("garb", "skin/" + uuid);
-                        NativeImageBackedTexture texture = new NativeImageBackedTexture(image);
-                        MinecraftClient.getInstance().getTextureManager().registerTexture(textureId, texture);
+                        ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath("garb", "skin/" + uuid);
+                        DynamicTexture texture = new DynamicTexture(image);
+                        Minecraft.getInstance().getTextureManager().register(textureId, texture);
 
                         GameProfile gameProfile = new GameProfile(uuid, username);
                         gameProfile.getProperties().put("textures", new Property("textures", encodedTextures));
@@ -91,7 +90,7 @@ public class SkinLoader {
                 });
 
             } catch (Exception e) {
-                MinecraftClient.getInstance().execute(() ->
+                Minecraft.getInstance().execute(() ->
                         onResult.accept(SkinResult.failure(e.getMessage()))
                 );
             }
@@ -116,9 +115,9 @@ public class SkinLoader {
         return null;
     }
 
-    public record SkinResult(boolean success, GameProfile gameProfile, Identifier textureId, boolean slim, String errorMessage) {
+    public record SkinResult(boolean success, GameProfile gameProfile, ResourceLocation textureId, boolean slim, String errorMessage) {
 
-        public static SkinResult success(GameProfile profile, Identifier id, boolean slim) {
+        public static SkinResult success(GameProfile profile, ResourceLocation id, boolean slim) {
             return new SkinResult(true, profile, id, slim, null);
         }
 

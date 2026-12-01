@@ -1,19 +1,18 @@
 package net.garb.character;
 
-import net.minecraft.component.type.DyedColorComponent;
-import net.minecraft.item.ArmorItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.registry.tag.ItemTags;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.ArmorItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.DyedItemColor;
 
 public class CharacterData {
 
@@ -37,7 +36,7 @@ public class CharacterData {
     private float maxHealth;
     private int armorPoints = -1;
 
-    private NbtCompound playerNbt;
+    private CompoundTag playerNbt;
 
     public CharacterData() {
         this.exists = false;
@@ -46,18 +45,18 @@ public class CharacterData {
         this.classId = "";
     }
 
-    public void captureFromPlayer(ServerPlayerEntity player) {
+    public void captureFromPlayer(ServerPlayer player) {
         this.exists = true;
         this.lastPlayed = System.currentTimeMillis();
         this.maxHealth = player.getMaxHealth();
-        this.armorPoints = player.getArmor();
+        this.armorPoints = player.getArmorValue();
 
-        this.playerNbt = new NbtCompound();
-        player.writeNbt(this.playerNbt);
+        this.playerNbt = new CompoundTag();
+        player.saveWithoutId(this.playerNbt);
     }
 
-    public NbtCompound toNbt() {
-        NbtCompound nbt = new NbtCompound();
+    public CompoundTag toNbt() {
+        CompoundTag nbt = new CompoundTag();
 
         nbt.putBoolean("exists", exists);
         nbt.putString("name", name != null ? name : "");
@@ -66,14 +65,14 @@ public class CharacterData {
         nbt.putLong("lastPlayed", lastPlayed);
         nbt.putFloat("maxHealth", maxHealth);
         nbt.putInt("armorPoints", armorPoints);
-        nbt.put("playerNbt", playerNbt != null ? playerNbt : new NbtCompound());
+        nbt.put("playerNbt", playerNbt != null ? playerNbt : new CompoundTag());
 
         return nbt;
     }
 
 
-    public NbtCompound getPlayerNbt() {
-        NbtCompound nbt = (this.playerNbt != null ? this.playerNbt.copy() : new NbtCompound());
+    public CompoundTag getPlayerNbt() {
+        CompoundTag nbt = (this.playerNbt != null ? this.playerNbt.copy() : new CompoundTag());
         nbt.putBoolean("exists", exists);
         nbt.putString("name", name != null ? name : "");
         nbt.putString("skinUsername", skinUsername != null ? skinUsername : "");
@@ -82,7 +81,7 @@ public class CharacterData {
         return nbt;
     }
 
-    public static CharacterData fromVanillaPlayer(NbtCompound playerNbt, String name, long lastPlayed) {
+    public static CharacterData fromVanillaPlayer(CompoundTag playerNbt, String name, long lastPlayed) {
         CharacterData data = new CharacterData();
         data.exists = true;
         data.name = name;
@@ -92,7 +91,7 @@ public class CharacterData {
         return data;
     }
 
-    public static CharacterData fromNbt(NbtCompound nbt) {
+    public static CharacterData fromNbt(CompoundTag nbt) {
         CharacterData data = new CharacterData();
         data.exists = nbt.getBoolean("exists");
         data.name = nbt.contains("name") ? nbt.getString("name") : "";
@@ -100,7 +99,7 @@ public class CharacterData {
         data.classId = nbt.contains("classId") ? nbt.getString("classId") : "";
         data.lastPlayed = nbt.getLong("lastPlayed");
         data.maxHealth = nbt.getFloat("maxHealth");
-        data.armorPoints = nbt.contains("armorPoints", NbtElement.NUMBER_TYPE) ? nbt.getInt("armorPoints") : -1;
+        data.armorPoints = nbt.contains("armorPoints", Tag.TAG_ANY_NUMERIC) ? nbt.getInt("armorPoints") : -1;
         data.playerNbt = nbt.getCompound("playerNbt");
         return data;
     }
@@ -146,9 +145,9 @@ public class CharacterData {
     public float getMaxHealth() {
         if (maxHealth > 0) return maxHealth;
         if (playerNbt == null) return 20f;
-        NbtList attributes = playerNbt.getList("attributes", NbtElement.COMPOUND_TYPE);
+        ListTag attributes = playerNbt.getList("attributes", Tag.TAG_COMPOUND);
         for (int i = 0; i < attributes.size(); i++) {
-            NbtCompound attribute = attributes.getCompound(i);
+            CompoundTag attribute = attributes.getCompound(i);
             if ("minecraft:generic.max_health".equals(attribute.getString("id"))) {
                 return (float) attribute.getDouble("base");
             }
@@ -156,68 +155,68 @@ public class CharacterData {
         return 20f;
     }
 
-    public int getArmorPoints(RegistryWrapper.WrapperLookup registries) {
+    public int getArmorPoints(HolderLookup.Provider registries) {
         if (armorPoints >= 0) return armorPoints;
         int points = 0;
         for (WornArmor armor : getWornArmor(registries)) {
-            if (Registries.ITEM.get(Identifier.of(armor.itemId())) instanceof ArmorItem armorItem) {
-                points += armorItem.getProtection();
+            if (BuiltInRegistries.ITEM.get(ResourceLocation.parse(armor.itemId())) instanceof ArmorItem armorItem) {
+                points += armorItem.getDefense();
             }
         }
         return points;
     }
 
-    public List<WornArmor> getWornArmor(RegistryWrapper.WrapperLookup registries) {
+    public List<WornArmor> getWornArmor(HolderLookup.Provider registries) {
         List<WornArmor> armor = new ArrayList<>();
         if (playerNbt == null) return armor;
-        NbtList inventory = playerNbt.getList("Inventory", NbtElement.COMPOUND_TYPE);
+        ListTag inventory = playerNbt.getList("Inventory", Tag.TAG_COMPOUND);
         for (int i = 0; i < inventory.size(); i++) {
-            NbtCompound entry = inventory.getCompound(i);
+            CompoundTag entry = inventory.getCompound(i);
             int slot = entry.getByte("Slot") & 255;
             if (slot < ARMOR_SLOT_START || slot > ARMOR_SLOT_END) {
                 continue;
             }
-            ItemStack stack = ItemStack.fromNbtOrEmpty(registries, entry);
+            ItemStack stack = ItemStack.parseOptional(registries, entry);
             if (stack.isEmpty()) {
                 continue;
             }
-            int color = stack.isIn(ItemTags.DYEABLE) ? DyedColorComponent.getColor(stack, DEFAULT_DYE_COLOR) : -1;
-            armor.add(new WornArmor(Registries.ITEM.getId(stack.getItem()).toString(), color, stack.hasGlint()));
+            int color = stack.is(ItemTags.DYEABLE) ? DyedItemColor.getOrDefault(stack, DEFAULT_DYE_COLOR) : -1;
+            armor.add(new WornArmor(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), color, stack.hasFoil()));
         }
         return armor;
     }
 
     public int getLevelZLevel() {
-        if (playerNbt == null || !playerNbt.contains("Level", NbtElement.NUMBER_TYPE)) return -1;
+        if (playerNbt == null || !playerNbt.contains("Level", Tag.TAG_ANY_NUMERIC)) return -1;
         return playerNbt.getInt("Level");
     }
 
     public int getThirstLevel() {
-        if (playerNbt == null || !playerNbt.contains("ThirstLevel", NbtElement.NUMBER_TYPE)) return -1;
+        if (playerNbt == null || !playerNbt.contains("ThirstLevel", Tag.TAG_ANY_NUMERIC)) return -1;
         return playerNbt.getInt("ThirstLevel");
     }
 
-    public CarriedItem getBackSlotItem(RegistryWrapper.WrapperLookup registries) {
+    public CarriedItem getBackSlotItem(HolderLookup.Provider registries) {
         return getCarriedItem(registries, BACK_SLOT);
     }
 
-    public CarriedItem getBeltSlotItem(RegistryWrapper.WrapperLookup registries) {
+    public CarriedItem getBeltSlotItem(HolderLookup.Provider registries) {
         return getCarriedItem(registries, BELT_SLOT);
     }
 
-    private CarriedItem getCarriedItem(RegistryWrapper.WrapperLookup registries, int inventorySlot) {
+    private CarriedItem getCarriedItem(HolderLookup.Provider registries, int inventorySlot) {
         if (playerNbt == null) return null;
-        NbtList inventory = playerNbt.getList("Inventory", NbtElement.COMPOUND_TYPE);
+        ListTag inventory = playerNbt.getList("Inventory", Tag.TAG_COMPOUND);
         for (int i = 0; i < inventory.size(); i++) {
-            NbtCompound entry = inventory.getCompound(i);
+            CompoundTag entry = inventory.getCompound(i);
             if ((entry.getByte("Slot") & 255) != inventorySlot) {
                 continue;
             }
-            ItemStack stack = ItemStack.fromNbtOrEmpty(registries, entry);
+            ItemStack stack = ItemStack.parseOptional(registries, entry);
             if (stack.isEmpty()) {
                 return null;
             }
-            return new CarriedItem(Registries.ITEM.getId(stack.getItem()).toString(), stack.hasGlint());
+            return new CarriedItem(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.hasFoil());
         }
         return null;
     }
