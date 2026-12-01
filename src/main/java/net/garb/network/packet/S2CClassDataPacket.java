@@ -4,15 +4,21 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.garb.GarbMain;
 import net.garb.character.CharacterClass;
 import net.garb.character.CharacterClassRegistry;
+import net.minecraft.commands.arguments.item.ItemInput;
+import net.minecraft.commands.arguments.item.ItemParser;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -56,9 +62,9 @@ public record S2CClassDataPacket(List<CharacterClass> classes) implements Custom
         int count = buf.readInt();
         List<CharacterClass> classes = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            ResourceLocation id = ResourceLocation.parse(buf.readUtf());
+            Identifier id = Identifier.parse(buf.readUtf());
             String displayName = buf.readUtf();
-            ResourceLocation icon = ResourceLocation.parse(buf.readUtf());
+            Identifier icon = Identifier.parse(buf.readUtf());
             String description = buf.readUtf();
             int order = buf.readInt();
 
@@ -101,8 +107,26 @@ public record S2CClassDataPacket(List<CharacterClass> classes) implements Custom
         }
     }
 
-    public static S2CClassDataPacket fromRegistry() {
-        return new S2CClassDataPacket(new ArrayList<>(CharacterClassRegistry.getAll()));
+    public static S2CClassDataPacket fromRegistry(HolderLookup.Provider registries) {
+        ItemParser itemParser = new ItemParser(registries);
+        List<CharacterClass> classes = new ArrayList<>();
+        for (CharacterClass characterClass : CharacterClassRegistry.getAll()) {
+            List<CharacterClass.StartItem> items = new ArrayList<>();
+            for (CharacterClass.StartItem item : characterClass.getStartingItems()) {
+                items.add(new CharacterClass.StartItem(item.item(), item.count(), resolveItemName(itemParser, item.item())));
+            }
+            classes.add(new CharacterClass(characterClass.getId(), characterClass.getDisplayName(), characterClass.getIcon(), characterClass.getDescription(), characterClass.getAttributes(), items, characterClass.getSkillPresets(), characterClass.getOrder()));
+        }
+        return new S2CClassDataPacket(classes);
+    }
+
+    private static Component resolveItemName(ItemParser itemParser, String item) {
+        try {
+            ItemInput input = itemParser.parse(new StringReader(item));
+            return new ItemStack(input.item(), 1, input.components()).getHoverName();
+        } catch (CommandSyntaxException e) {
+            return null;
+        }
     }
 
     @Override

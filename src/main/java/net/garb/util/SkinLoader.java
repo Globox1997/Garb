@@ -3,13 +3,15 @@ package net.garb.util;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
+import com.google.common.collect.ImmutableMultimap;
 import com.mojang.authlib.properties.Property;
+import com.mojang.authlib.properties.PropertyMap;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -76,12 +78,11 @@ public class SkinLoader {
                 Minecraft.getInstance().execute(() -> {
                     try {
                         NativeImage image = NativeImage.read(new ByteArrayInputStream(imageBytes));
-                        ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath("garb", "skin/" + uuid);
-                        DynamicTexture texture = new DynamicTexture(image);
+                        Identifier textureId = Identifier.fromNamespaceAndPath("garb", "skin/" + uuid);
+                        DynamicTexture texture = new DynamicTexture(textureId::toString, image);
                         Minecraft.getInstance().getTextureManager().register(textureId, texture);
 
-                        GameProfile gameProfile = new GameProfile(uuid, username);
-                        gameProfile.getProperties().put("textures", new Property("textures", encodedTextures));
+                        GameProfile gameProfile = new GameProfile(uuid, username, new PropertyMap(ImmutableMultimap.of("textures", new Property("textures", encodedTextures))));
 
                         onResult.accept(SkinResult.success(gameProfile, textureId, slim));
                     } catch (Exception e) {
@@ -115,9 +116,9 @@ public class SkinLoader {
         return null;
     }
 
-    public record SkinResult(boolean success, GameProfile gameProfile, ResourceLocation textureId, boolean slim, String errorMessage) {
+    public record SkinResult(boolean success, GameProfile gameProfile, Identifier textureId, boolean slim, String errorMessage) {
 
-        public static SkinResult success(GameProfile profile, ResourceLocation id, boolean slim) {
+        public static SkinResult success(GameProfile profile, Identifier id, boolean slim) {
             return new SkinResult(true, profile, id, slim, null);
         }
 

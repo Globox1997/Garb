@@ -11,14 +11,15 @@ import net.garb.GarbMain;
 import net.garb.character.CharacterClass;
 import net.garb.character.CharacterClassRegistry;
 import net.garb.init.ConfigInit;
+import net.minecraft.commands.arguments.item.ItemInput;
+import net.minecraft.world.item.Items;
 import net.minecraft.commands.arguments.item.ItemParser;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.entity.ai.attributes.Attribute;
-import net.minecraft.world.item.ItemStack;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -29,7 +30,8 @@ import java.util.*;
 public class GarbLoader implements SimpleSynchronousResourceReloadListener {
 
     public static final Logger LOGGER = LogManager.getLogger("Garb");
-    public static final ResourceLocation ID = GarbMain.identifierOf("garb_loader");
+    private static final List<String> LEGACY_ATTRIBUTE_PREFIXES = List.of("generic.", "player.");
+    public static final Identifier ID = GarbMain.identifierOf("garb_loader");
 
     private static final List<String> DEFAULT = List.of("garb:archer", "garb:farmer", "garb:miner", "garb:nomad", "garb:warrior");
 
@@ -40,7 +42,7 @@ public class GarbLoader implements SimpleSynchronousResourceReloadListener {
     }
 
     @Override
-    public ResourceLocation getFabricId() {
+    public Identifier getFabricId() {
         return ID;
     }
 
@@ -66,24 +68,37 @@ public class GarbLoader implements SimpleSynchronousResourceReloadListener {
         LOGGER.info("Loaded {} classes total", CharacterClassRegistry.getAll().size());
     }
 
+    private static String normalizeAttributeId(String attributeId) {
+        Identifier id = Identifier.tryParse(attributeId);
+        if (id == null || !id.getNamespace().equals(Identifier.DEFAULT_NAMESPACE)) {
+            return attributeId;
+        }
+        for (String prefix : LEGACY_ATTRIBUTE_PREFIXES) {
+            if (id.getPath().startsWith(prefix)) {
+                return Identifier.withDefaultNamespace(id.getPath().substring(prefix.length())).toString();
+            }
+        }
+        return id.toString();
+    }
+
     private CharacterClass parse(JsonObject json, ItemParser itemStringReader) {
         String classId = json.get("id").getAsString();
-        ResourceLocation id = ResourceLocation.parse(classId);
+        Identifier id = Identifier.parse(classId);
         String displayName = json.get("display_name").getAsString();
-        ResourceLocation icon = ResourceLocation.parse(json.get("icon").getAsString());
+        Identifier icon = Identifier.parse(json.get("icon").getAsString());
 
         String description = json.has("description") ? json.get("description").getAsString() : "";
 
         Map<String, Double> attributes = new HashMap<>();
         if (json.has("attributes")) {
             for (Map.Entry<String, JsonElement> attr : json.getAsJsonObject("attributes").entrySet()) {
-
-                Optional<Holder.Reference<Attribute>> entityAttribute = BuiltInRegistries.ATTRIBUTE.getHolder(ResourceLocation.parse(attr.getKey()));
+                String attributeId = normalizeAttributeId(attr.getKey());
+                Optional<Holder.Reference<Attribute>> entityAttribute = BuiltInRegistries.ATTRIBUTE.get(Identifier.parse(attributeId));
                 if (entityAttribute.isEmpty()) {
                     LOGGER.warn("Attribute {} is not a usable attribute in class {}.", attr.getKey(), classId);
                     continue;
                 }
-                attributes.put(attr.getKey(), attr.getValue().getAsDouble());
+                attributes.put(attributeId, attr.getValue().getAsDouble());
             }
         }
 
@@ -92,20 +107,18 @@ public class GarbLoader implements SimpleSynchronousResourceReloadListener {
             for (JsonElement el : json.getAsJsonArray("starting_items")) {
                 JsonObject obj = el.getAsJsonObject();
                 String item = obj.get("item").getAsString();
-                ItemStack stack;
                 try {
-                    ItemParser.ItemResult result = itemStringReader.parse(new StringReader(item));
-                    stack = new ItemStack(result.item(), 1, result.components());
+                    ItemInput result = itemStringReader.parse(new StringReader(item));
+                    if (result.item().is(Items.AIR.builtInRegistryHolder())) {
+                        LOGGER.warn("Item {} is an invalid item id in class {}.", item, classId);
+                        continue;
+                    }
                 } catch (CommandSyntaxException e) {
                     LOGGER.warn("Item {} is an invalid item in class {}: {}", item, classId, e.getMessage());
                     continue;
                 }
-                if (stack.isEmpty()) {
-                    LOGGER.warn("Item {} is an invalid item id in class {}.", item, classId);
-                    continue;
-                }
                 int count = obj.has("count") ? obj.get("count").getAsInt() : 1;
-                startingItems.add(new CharacterClass.StartItem(item, count, stack.getHoverName()));
+                startingItems.add(new CharacterClass.StartItem(item, count, null));
             }
         }
 

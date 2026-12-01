@@ -7,10 +7,11 @@ import net.garb.GarbMain;
 import net.garb.character.CharacterClass;
 import net.garb.compat.GarbLevelZCompat;
 import net.garb.data.GarbLoader;
+import net.minecraft.commands.arguments.item.ItemInput;
 import net.minecraft.commands.arguments.item.ItemParser;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -20,7 +21,7 @@ import java.util.Optional;
 
 public class ClassApplier {
 
-    public static final ResourceLocation CLASS_MODIFIER_ID = GarbMain.identifierOf("class");
+    public static final Identifier CLASS_MODIFIER_ID = GarbMain.identifierOf("class");
     private static final double EPSILON = 0.0001;
 
     public static void applyToNewCharacter(ServerPlayer player, CharacterClass characterClass) {
@@ -40,7 +41,7 @@ public class ClassApplier {
 
     private static void applyAttributes(ServerPlayer player, CharacterClass characterClass) {
         for (var entry : characterClass.getAttributes().entrySet()) {
-            Optional<Holder.Reference<Attribute>> attributeEntry = BuiltInRegistries.ATTRIBUTE.getHolder(ResourceLocation.parse(entry.getKey()));
+            Optional<Holder.Reference<Attribute>> attributeEntry = BuiltInRegistries.ATTRIBUTE.get(Identifier.parse(entry.getKey()));
             if (attributeEntry.isEmpty()) {
                 continue;
             }
@@ -68,7 +69,7 @@ public class ClassApplier {
         ItemParser itemStringReader = new ItemParser(player.registryAccess());
         for (CharacterClass.StartItem startItem : characterClass.getStartingItems()) {
             try {
-                ItemParser.ItemResult result = itemStringReader.parse(new StringReader(startItem.item()));
+                ItemInput result = itemStringReader.parse(new StringReader(startItem.item()));
                 player.getInventory().add(new ItemStack(result.item(), startItem.count(), result.components()));
             } catch (CommandSyntaxException e) {
                 GarbLoader.LOGGER.warn("Could not give starting item {} of class {}: {}", startItem.item(), characterClass.getId(), e.getMessage());

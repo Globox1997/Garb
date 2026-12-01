@@ -1,18 +1,25 @@
 package net.garb.character;
 
+import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.tags.ItemTags;
-import net.minecraft.world.item.ArmorItem;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.DyedItemColor;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.item.equipment.Equippable;
+import net.minecraft.world.level.storage.TagValueOutput;
+import org.slf4j.Logger;
 
 public class CharacterData {
 
@@ -22,11 +29,10 @@ public class CharacterData {
     public record CarriedItem(String itemId, boolean glint) {
     }
 
-    private static final int ARMOR_SLOT_START = 100;
-    private static final int ARMOR_SLOT_END = 103;
-    private static final int BACK_SLOT = 110;
-    private static final int BELT_SLOT = 111;
-    private static final int DEFAULT_DYE_COLOR = -6265536;
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final List<String> ARMOR_KEYS = List.of("head", "chest", "legs", "feet");
+    private static final Set<Integer> BACK_SLOTS = Set.of(43, 110);
+    private static final Set<Integer> BELT_SLOTS = Set.of(44, 111);
 
     private String name;
     private String skinUsername;
@@ -51,8 +57,11 @@ public class CharacterData {
         this.maxHealth = player.getMaxHealth();
         this.armorPoints = player.getArmorValue();
 
-        this.playerNbt = new CompoundTag();
-        player.saveWithoutId(this.playerNbt);
+        try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+            TagValueOutput output = TagValueOutput.createWithContext(reporter, player.registryAccess());
+            player.saveWithoutId(output);
+            this.playerNbt = output.buildResult();
+        }
     }
 
     public CompoundTag toNbt() {
@@ -93,14 +102,14 @@ public class CharacterData {
 
     public static CharacterData fromNbt(CompoundTag nbt) {
         CharacterData data = new CharacterData();
-        data.exists = nbt.getBoolean("exists");
-        data.name = nbt.contains("name") ? nbt.getString("name") : "";
-        data.skinUsername = nbt.contains("skinUsername") ? nbt.getString("skinUsername") : "";
-        data.classId = nbt.contains("classId") ? nbt.getString("classId") : "";
-        data.lastPlayed = nbt.getLong("lastPlayed");
-        data.maxHealth = nbt.getFloat("maxHealth");
-        data.armorPoints = nbt.contains("armorPoints", Tag.TAG_ANY_NUMERIC) ? nbt.getInt("armorPoints") : -1;
-        data.playerNbt = nbt.getCompound("playerNbt");
+        data.exists = nbt.getBooleanOr("exists", false);
+        data.name = nbt.getStringOr("name", "");
+        data.skinUsername = nbt.getStringOr("skinUsername", "");
+        data.classId = nbt.getStringOr("classId", "");
+        data.lastPlayed = nbt.getLongOr("lastPlayed", 0L);
+        data.maxHealth = nbt.getFloatOr("maxHealth", 0f);
+        data.armorPoints = nbt.getIntOr("armorPoints", -1);
+        data.playerNbt = nbt.getCompoundOrEmpty("playerNbt");
         return data;
     }
 
@@ -138,18 +147,17 @@ public class CharacterData {
 
     public float getHealth() {
         if (playerNbt == null) return 20f;
-        if (playerNbt.contains("Health")) return playerNbt.getFloat("Health");
-        return 20f;
+        return playerNbt.getFloatOr("Health", 20f);
     }
 
     public float getMaxHealth() {
         if (maxHealth > 0) return maxHealth;
         if (playerNbt == null) return 20f;
-        ListTag attributes = playerNbt.getList("attributes", Tag.TAG_COMPOUND);
+        ListTag attributes = playerNbt.getListOrEmpty("attributes");
         for (int i = 0; i < attributes.size(); i++) {
-            CompoundTag attribute = attributes.getCompound(i);
-            if ("minecraft:generic.max_health".equals(attribute.getString("id"))) {
-                return (float) attribute.getDouble("base");
+            CompoundTag attribute = attributes.getCompoundOrEmpty(i);
+            if ("minecraft:max_health".equals(attribute.getStringOr("id", ""))) {
+                return (float) attribute.getDoubleOr("base", 20.0);
             }
         }
         return 20f;
@@ -157,62 +165,73 @@ public class CharacterData {
 
     public int getArmorPoints(HolderLookup.Provider registries) {
         if (armorPoints >= 0) return armorPoints;
-        int points = 0;
-        for (WornArmor armor : getWornArmor(registries)) {
-            if (BuiltInRegistries.ITEM.get(ResourceLocation.parse(armor.itemId())) instanceof ArmorItem armorItem) {
-                points += armorItem.getDefense();
+        double points = 0;
+        for (ItemStack stack : getArmorStacks(registries)) {
+            Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+            if (equippable == null) {
+                continue;
             }
+            points += stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY).compute(Attributes.ARMOR, 0.0, equippable.slot());
         }
-        return points;
+        return (int) points;
     }
 
     public List<WornArmor> getWornArmor(HolderLookup.Provider registries) {
         List<WornArmor> armor = new ArrayList<>();
-        if (playerNbt == null) return armor;
-        ListTag inventory = playerNbt.getList("Inventory", Tag.TAG_COMPOUND);
-        for (int i = 0; i < inventory.size(); i++) {
-            CompoundTag entry = inventory.getCompound(i);
-            int slot = entry.getByte("Slot") & 255;
-            if (slot < ARMOR_SLOT_START || slot > ARMOR_SLOT_END) {
-                continue;
-            }
-            ItemStack stack = ItemStack.parseOptional(registries, entry);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            int color = stack.is(ItemTags.DYEABLE) ? DyedItemColor.getOrDefault(stack, DEFAULT_DYE_COLOR) : -1;
+        for (ItemStack stack : getArmorStacks(registries)) {
+            int color = stack.has(DataComponents.DYED_COLOR) ? DyedItemColor.getOrDefault(stack, -1) : -1;
             armor.add(new WornArmor(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), color, stack.hasFoil()));
         }
         return armor;
     }
 
+    private List<ItemStack> getArmorStacks(HolderLookup.Provider registries) {
+        List<ItemStack> stacks = new ArrayList<>();
+        if (playerNbt == null) return stacks;
+        CompoundTag equipment = playerNbt.getCompoundOrEmpty("equipment");
+        for (String key : ARMOR_KEYS) {
+            ItemStack stack = parseStack(registries, equipment.get(key));
+            if (!stack.isEmpty()) {
+                stacks.add(stack);
+            }
+        }
+        return stacks;
+    }
+
+    private static ItemStack parseStack(HolderLookup.Provider registries, Tag tag) {
+        if (tag == null) {
+            return ItemStack.EMPTY;
+        }
+        return ItemStack.OPTIONAL_CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), tag).result().orElse(ItemStack.EMPTY);
+    }
+
     public int getLevelZLevel() {
-        if (playerNbt == null || !playerNbt.contains("Level", Tag.TAG_ANY_NUMERIC)) return -1;
-        return playerNbt.getInt("Level");
+        if (playerNbt == null) return -1;
+        return playerNbt.getInt("Level").orElse(-1);
     }
 
     public int getThirstLevel() {
-        if (playerNbt == null || !playerNbt.contains("ThirstLevel", Tag.TAG_ANY_NUMERIC)) return -1;
-        return playerNbt.getInt("ThirstLevel");
+        if (playerNbt == null) return -1;
+        return playerNbt.getInt("ThirstLevel").orElse(-1);
     }
 
     public CarriedItem getBackSlotItem(HolderLookup.Provider registries) {
-        return getCarriedItem(registries, BACK_SLOT);
+        return getCarriedItem(registries, BACK_SLOTS);
     }
 
     public CarriedItem getBeltSlotItem(HolderLookup.Provider registries) {
-        return getCarriedItem(registries, BELT_SLOT);
+        return getCarriedItem(registries, BELT_SLOTS);
     }
 
-    private CarriedItem getCarriedItem(HolderLookup.Provider registries, int inventorySlot) {
+    private CarriedItem getCarriedItem(HolderLookup.Provider registries, Set<Integer> inventorySlots) {
         if (playerNbt == null) return null;
-        ListTag inventory = playerNbt.getList("Inventory", Tag.TAG_COMPOUND);
+        ListTag inventory = playerNbt.getListOrEmpty("Inventory");
         for (int i = 0; i < inventory.size(); i++) {
-            CompoundTag entry = inventory.getCompound(i);
-            if ((entry.getByte("Slot") & 255) != inventorySlot) {
+            CompoundTag entry = inventory.getCompoundOrEmpty(i);
+            if (!inventorySlots.contains(entry.getByteOr("Slot", (byte) 0) & 255)) {
                 continue;
             }
-            ItemStack stack = ItemStack.parseOptional(registries, entry);
+            ItemStack stack = parseStack(registries, entry);
             if (stack.isEmpty()) {
                 return null;
             }
@@ -223,14 +242,12 @@ public class CharacterData {
 
     public int getFoodLevel() {
         if (playerNbt == null) return 20;
-        if (playerNbt.contains("foodLevel")) return playerNbt.getInt("foodLevel");
-        return 20;
+        return playerNbt.getIntOr("foodLevel", 20);
     }
 
     public int getExperienceLevel() {
         if (playerNbt == null) return 0;
-        if (playerNbt.contains("XpLevel")) return playerNbt.getInt("XpLevel");
-        return 0;
+        return playerNbt.getIntOr("XpLevel", 0);
     }
 
     public void setHealth(float health) {

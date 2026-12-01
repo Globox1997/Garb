@@ -5,7 +5,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.garb.util.ClientCharacterCache;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,11 +24,11 @@ public class PlayerListEntryMixin {
 
     @Inject(method = "getSkin", at = @At("HEAD"), cancellable = true)
     private void getSkinTexturesMixin(CallbackInfoReturnable<PlayerSkin> info) {
-        ClientCharacterCache.getSkin(this.profile.getId()).ifPresent(info::setReturnValue);
+        ClientCharacterCache.getSkin(this.profile.id()).ifPresent(info::setReturnValue);
     }
 
     @Inject(method = "getTabListDisplayName", at = @At("HEAD"), cancellable = true)
     private void getNameMixin(CallbackInfoReturnable<Component> info) {
-        ClientCharacterCache.getName(profile.getId()).ifPresent(name -> info.setReturnValue(Component.literal(name)));
+        ClientCharacterCache.getName(profile.id()).ifPresent(name -> info.setReturnValue(Component.literal(name)));
     }
 }

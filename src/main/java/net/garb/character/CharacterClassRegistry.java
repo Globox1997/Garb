@@ -5,11 +5,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public class CharacterClassRegistry {
 
-    private static final Map<ResourceLocation, CharacterClass> CLASSES = new ConcurrentHashMap<>();
+    private static final Map<Identifier, CharacterClass> CLASSES = new ConcurrentHashMap<>();
     private static final Comparator<CharacterClass> ORDER = Comparator.comparingInt(CharacterClass::getOrder).thenComparing(characterClass -> characterClass.getId().toString());
 
     public static void clear() {
@@ -20,7 +20,7 @@ public class CharacterClassRegistry {
         CLASSES.put(garbClass.getId(), garbClass);
     }
 
-    public static Optional<CharacterClass> get(ResourceLocation id) {
+    public static Optional<CharacterClass> get(Identifier id) {
         return Optional.ofNullable(CLASSES.get(id));
     }
 

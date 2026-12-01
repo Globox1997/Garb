@@ -8,7 +8,7 @@ import net.garb.character.CharacterSaveManager;
 import net.garb.character.GarbPlayerManager;
 import net.garb.data.GarbLoader;
 import net.garb.util.ClassApplier;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
 
@@ -28,7 +28,7 @@ public class LoaderInit {
                     if (data.getClassId().isEmpty()) {
                         continue;
                     }
-                    CharacterClassRegistry.get(ResourceLocation.parse(data.getClassId())).ifPresent(garbClass -> ClassApplier.applyOnLogin(player, garbClass));
+                    CharacterClassRegistry.get(Identifier.parse(data.getClassId())).ifPresent(garbClass -> ClassApplier.applyOnLogin(player, garbClass));
                 }
                 GarbLoader.LOGGER.info("Reloaded and reapplied classes");
             }

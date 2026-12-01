@@ -2,17 +2,19 @@ package net.garb.character;
 
 import com.mojang.authlib.GameProfile;
 import net.garb.data.GarbLoader;
+import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.storage.LevelResource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -20,10 +22,6 @@ public class CharacterSaveManager {
 
     public static final int SLOT_COUNT = 3;
     public static final int NAME_MAX_LENGTH = 32;
-    private static final List<String> VANILLA_PLAYER_SUFFIXES = List.of(".dat", ".dat_old");
-
-    private record VanillaPlayer(CompoundTag nbt, long lastPlayed) {
-    }
 
     private static Path getPlayerPath(MinecraftServer server, UUID playerUuid) {
         return server.getWorldPath(LevelResource.ROOT).resolve("characters").resolve(playerUuid.toString());
@@ -34,50 +32,47 @@ public class CharacterSaveManager {
     }
 
     public static void importVanillaPlayer(MinecraftServer server, GameProfile profile) {
-        UUID uuid = profile.getId();
+        UUID uuid = profile.id();
         if (Files.exists(getPlayerPath(server, uuid))) {
             return;
         }
-        VanillaPlayer vanillaPlayer = loadVanillaPlayer(server, profile);
-        if (vanillaPlayer == null) {
+        Optional<CompoundTag> vanillaData = server.getPlayerList().loadPlayerData(new NameAndId(profile));
+        if (vanillaData.isEmpty()) {
             return;
         }
-        String name = profile.getName();
+        String name = profile.name();
         for (int i = 2; isNameTaken(server, name); i++) {
-            name = profile.getName() + "_" + i;
+            name = profile.name() + "_" + i;
         }
-        save(server, uuid, 0, CharacterData.fromVanillaPlayer(vanillaPlayer.nbt(), name, vanillaPlayer.lastPlayed()));
-        GarbLoader.LOGGER.info("Imported existing player data of {} as character {}", profile.getName(), name);
+        save(server, uuid, 0, CharacterData.fromVanillaPlayer(vanillaData.get().copy(), name, getVanillaLastPlayed(server, uuid)));
+        GarbLoader.LOGGER.info("Imported existing player data of {} as character {}", profile.name(), name);
     }
 
-    private static VanillaPlayer loadVanillaPlayer(MinecraftServer server, GameProfile profile) {
-        CompoundTag hostData = server.getWorldData().getLoadedPlayerTag();
-        if (server.isSingleplayerOwner(profile) && hostData != null) {
-            return new VanillaPlayer(hostData.copy(), getLastModified(server.getWorldPath(LevelResource.LEVEL_DATA_FILE)));
-        }
+    private static long getVanillaLastPlayed(MinecraftServer server, UUID uuid) {
         Path playerDataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
-        for (String suffix : VANILLA_PLAYER_SUFFIXES) {
-            Path path = playerDataDir.resolve(profile.getId().toString() + suffix);
-            if (!Files.exists(path)) {
-                continue;
-            }
-            try {
-                CompoundTag nbt = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
-                CompoundTag fixed = DataFixTypes.PLAYER.updateToCurrentVersion(server.getFixerUpper(), nbt, NbtUtils.getDataVersion(nbt, -1));
-                return new VanillaPlayer(fixed, getLastModified(path));
-            } catch (IOException e) {
-                GarbLoader.LOGGER.warn("Could not read player data {}: {}", path, e.getMessage());
+        UUID ownerUuid = server.getWorldData().getSinglePlayerUUID();
+        for (UUID candidate : ownerUuid != null ? new UUID[]{uuid, ownerUuid} : new UUID[]{uuid}) {
+            Path path = playerDataDir.resolve(candidate + ".dat");
+            if (Files.exists(path)) {
+                try {
+                    return Files.getLastModifiedTime(path).toMillis();
+                } catch (IOException ignored) {
+                }
             }
         }
-        return null;
+        return System.currentTimeMillis();
     }
 
-    private static long getLastModified(Path path) {
-        try {
-            return Files.getLastModifiedTime(path).toMillis();
-        } catch (IOException e) {
-            return System.currentTimeMillis();
+    private static void upgradePlayerData(MinecraftServer server, CompoundTag characterNbt) {
+        CompoundTag playerNbt = characterNbt.getCompoundOrEmpty("playerNbt");
+        if (playerNbt.isEmpty()) {
+            return;
         }
+        int version = NbtUtils.getDataVersion(playerNbt, -1);
+        if (version < 0 || version >= SharedConstants.getCurrentVersion().dataVersion().version()) {
+            return;
+        }
+        characterNbt.put("playerNbt", DataFixTypes.PLAYER.updateToCurrentVersion(server.getFixerUpper(), playerNbt, version));
     }
 
     public static CharacterData[] loadAll(MinecraftServer server, UUID playerUuid) {
@@ -96,6 +91,7 @@ public class CharacterSaveManager {
 
         try {
             CompoundTag nbt = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
+            upgradePlayerData(server, nbt);
             return CharacterData.fromNbt(nbt);
         } catch (IOException e) {
             e.printStackTrace();

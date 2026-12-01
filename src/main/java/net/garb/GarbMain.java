@@ -5,7 +5,7 @@ import net.garb.init.ConfigInit;
 import net.garb.init.EventInit;
 import net.garb.init.LoaderInit;
 import net.garb.network.GarbServerPacket;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public class GarbMain implements ModInitializer {
 
@@ -17,7 +17,7 @@ public class GarbMain implements ModInitializer {
         LoaderInit.init();
     }
 
-    public static ResourceLocation identifierOf(String name) {
-        return ResourceLocation.fromNamespaceAndPath("garb", name);
+    public static Identifier identifierOf(String name) {
+        return Identifier.fromNamespaceAndPath("garb", name);
     }
 }

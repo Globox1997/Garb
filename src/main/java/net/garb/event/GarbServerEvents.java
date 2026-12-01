@@ -6,7 +6,7 @@ import net.garb.character.CharacterSaveManager;
 import net.garb.character.GarbActiveCharacterCache;
 import net.garb.character.GarbPlayerManager;
 import net.garb.util.ClassApplier;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -26,7 +26,7 @@ public class GarbServerEvents {
         if (slot == -1) {
             return;
         }
-        MinecraftServer server = player.getServer();
+        MinecraftServer server = player.level().getServer();
         if (server == null) {
             return;
         }
@@ -40,12 +40,12 @@ public class GarbServerEvents {
         if (slot == -1) {
             return;
         }
-        MinecraftServer server = newPlayer.getServer();
+        MinecraftServer server = newPlayer.level().getServer();
         if (server == null) {
             return;
         }
         CharacterData data = CharacterSaveManager.load(server, newPlayer.getUUID(), slot);
-        ResourceLocation classId = ResourceLocation.tryParse(data.getClassId());
+        Identifier classId = Identifier.tryParse(data.getClassId());
         if (classId == null) {
             return;
         }

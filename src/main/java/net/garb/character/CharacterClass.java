@@ -3,20 +3,20 @@ package net.garb.character;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public class CharacterClass {
 
-    private final ResourceLocation id;
+    private final Identifier id;
     private final String displayName;
-    private final ResourceLocation icon;
+    private final Identifier icon;
     private final String description;
     private final Map<String, Double> attributes;
     private final List<StartItem> startingItems;
     private final Map<String, Integer> skillPresets;
     private final int order;
 
-    public CharacterClass(ResourceLocation id, String displayName, ResourceLocation icon, String description, Map<String, Double> attributes, List<StartItem> startingItems, Map<String, Integer> skillPresets, int order) {
+    public CharacterClass(Identifier id, String displayName, Identifier icon, String description, Map<String, Double> attributes, List<StartItem> startingItems, Map<String, Integer> skillPresets, int order) {
         this.id = id;
         this.displayName = displayName;
         this.icon = icon;
@@ -34,7 +34,7 @@ public class CharacterClass {
         return order;
     }
 
-    public ResourceLocation getId() {
+    public Identifier getId() {
         return id;
     }
 
@@ -42,7 +42,7 @@ public class CharacterClass {
         return displayName;
     }
 
-    public ResourceLocation getIcon() {
+    public Identifier getIcon() {
         return icon;
     }
 
